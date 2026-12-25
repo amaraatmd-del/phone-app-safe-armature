@@ -1,0 +1,167 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { createClient } from '@supabase/supabase-js';
+import * as Linking from 'expo-linking';
+import * as WebBrowser from 'expo-web-browser';
+import { AppState, Platform } from 'react-native';
+
+import {
+  AppError, type Backend, type Branch, type BranchInfo, type Item, type NewRecord, type Order, type OrderStatus, type Profile, type Role,
+  type Sale, type SaleStatus,
+} from './types';
+
+type ItemRow = { quantity: number; products: { id: number; diameter_mm: number; length_m: number } };
+type RecordRow = {
+  id: number; user_id: string | null; user_name: string; note: string; created_at: string; branches: { name: string };
+};
+type SaleRow = RecordRow & { status: SaleStatus; sale_items: ItemRow[] };
+type OrderRow = RecordRow & { status: OrderStatus; admin_note: string; order_items: ItemRow[] };
+type BranchRow = BranchInfo & { stock: ItemRow[] };
+type SellerRow = { branch_id: number; seller_name: string };
+type ProfileRow = { id: string; full_name: string; phone: string; role: Role; branch_id: number | null };
+
+const ITEM = '(quantity, products(id, diameter_mm, length_m))';
+const RECORD = 'id, status, user_id, user_name, note, created_at, branches(name)';
+const BRANCH = `id, name, address, phone, hours, stock${ITEM}`;
+const PROFILE = 'id, full_name, phone, role, branch_id';
+
+const toItems = (rows: ItemRow[]): Item[] =>
+  rows
+    .map((r) => ({
+      productId: r.products.id, diameter: r.products.diameter_mm,
+      length: Number(r.products.length_m), quantity: Number(r.quantity),
+    }))
+    .sort((x, y) => x.diameter - y.diameter);
+const toRecord = (r: RecordRow) => ({
+  id: r.id, branchName: r.branches.name, userId: r.user_id, userName: r.user_name, note: r.note, createdAt: r.created_at,
+});
+const toBranch = ({ stock, ...b }: BranchRow, sellers: SellerRow[]): Branch => ({
+  ...b, stock: toItems(stock), sellers: sellers.filter((x) => x.branch_id === b.id).map((x) => x.seller_name),
+});
+const toProfile = (p: ProfileRow): Profile => ({
+  id: p.id, fullName: p.full_name, phone: p.phone, role: p.role, branchId: p.branch_id,
+});
+const recordParams = (r: NewRecord) => ({
+  p_request_key: r.requestKey, p_branch_id: r.branchId, p_note: r.note,
+  p_items: r.items.map((i) => ({ product_id: i.productId, quantity: i.quantity })),
+});
+
+/** P0001 нь манай SQL функцийн `raise exception` тул мессежийг нь шууд харуулна. */
+function check<T>({ data, error }: { data: T; error: { code?: string; message: string } | null }) {
+  if (!error) return data as NonNullable<T>;
+  console.warn(error.message);
+  throw error.code === 'P0001' ? new AppError(error.message) : new Error(error.message);
+}
+
+export function createSupabaseBackend(url: string, key: string): Backend {
+  const isWeb = Platform.OS === 'web';
+  const supabase = createClient(url, key, {
+    auth: { storage: AsyncStorage, persistSession: true, autoRefreshToken: true, detectSessionInUrl: isWeb, flowType: 'pkce' },
+  });
+  if (!isWeb) {
+    AppState.addEventListener('change', (s) =>
+      s === 'active' ? supabase.auth.startAutoRefresh() : supabase.auth.stopAutoRefresh(),
+    );
+  }
+
+  const listSellers = async () => check(await supabase.rpc('branch_sellers')) as SellerRow[];
+
+  return {
+    onUserChange(cb) {
+      const { data } = supabase.auth.onAuthStateChange((_event, session) => cb(session?.user.id ?? null));
+      return () => data.subscription.unsubscribe();
+    },
+    async signInWithProvider(provider) {
+      const redirectTo = isWeb ? window.location.origin : Linking.createURL('auth-callback');
+      const { data, error } = await supabase.auth.signInWithOAuth({
+        provider,
+        options: { redirectTo, skipBrowserRedirect: !isWeb },
+      });
+      if (error) throw new AppError('Нэвтрэлт эхлүүлж чадсангүй. Дахин оролдоно уу.');
+      if (isWeb || !data.url) return;
+      const result = await WebBrowser.openAuthSessionAsync(data.url, redirectTo);
+      if (result.type !== 'success') return; // хэрэглэгч өөрөө хаасан
+      const code = new URL(result.url).searchParams.get('code');
+      if (!code) throw new AppError('Нэвтрэлт амжилтгүй боллоо. Дахин оролдоно уу.');
+      const exchanged = await supabase.auth.exchangeCodeForSession(code);
+      if (exchanged.error) throw new AppError('Нэвтрэлт амжилтгүй боллоо. Дахин оролдоно уу.');
+    },
+    async sendCode(phone) {
+      const { error } = await supabase.auth.signInWithOtp({ phone });
+      if (error) {
+        throw new AppError(
+          error.status === 429 ? 'Хэт олон удаа оролдлоо. Түр хүлээнэ үү.' : 'Код илгээж чадсангүй. Дахин оролдоно уу.',
+        );
+      }
+    },
+    async verifyCode(phone, token) {
+      const { error } = await supabase.auth.verifyOtp({ phone, token, type: 'sms' });
+      if (error) throw new AppError('Код буруу эсвэл хугацаа нь дууссан байна.');
+    },
+    async signOut() {
+      const { error } = await supabase.auth.signOut({ scope: 'local' });
+      if (error) throw new Error(error.message);
+    },
+    async getProfile(userId) {
+      return toProfile(check(await supabase.from('profiles').select(PROFILE).eq('id', userId).single()) as ProfileRow);
+    },
+    async listBranches() {
+      const [rows, sellers] = await Promise.all([supabase.from('branches').select(BRANCH).order('id'), listSellers()]);
+      return (check(rows) as unknown as BranchRow[]).map((b) => toBranch(b, sellers));
+    },
+    async getBranch(id) {
+      const [row, sellers] = await Promise.all([supabase.from('branches').select(BRANCH).eq('id', id).single(), listSellers()]);
+      return toBranch(check(row) as unknown as BranchRow, sellers);
+    },
+    async setBranch(b) {
+      check(await supabase.rpc('set_branch', {
+        p_branch_id: b.id, p_name: b.name, p_address: b.address, p_phone: b.phone, p_hours: b.hours,
+      }));
+    },
+    async setStock(branchId, productId, quantity) {
+      check(await supabase.rpc('set_stock', { p_branch_id: branchId, p_product_id: productId, p_quantity: quantity }));
+    },
+    async recordSale(sale) {
+      check(await supabase.rpc('record_sale', recordParams(sale)));
+    },
+    async listSales() {
+      const rows = check(
+        await supabase.from('sales').select(`${RECORD}, sale_items${ITEM}`).order('created_at', { ascending: false }).limit(200),
+      ) as unknown as SaleRow[];
+      return rows.map((r): Sale => ({ ...toRecord(r), status: r.status, items: toItems(r.sale_items) }));
+    },
+    async voidSale(id) {
+      check(await supabase.rpc('void_sale', { p_sale_id: id }));
+    },
+    async createOrder(order) {
+      check(await supabase.rpc('create_order', recordParams(order)));
+    },
+    async listOrders(active) {
+      const statuses: OrderStatus[] = active ? ['pending', 'approved'] : ['received', 'rejected', 'cancelled'];
+      const rows = check(
+        await supabase.from('orders').select(`${RECORD}, admin_note, order_items${ITEM}`).in('status', statuses)
+          .order('created_at', { ascending: false }).limit(200),
+      ) as unknown as OrderRow[];
+      return rows.map((r): Order => ({
+        ...toRecord(r), status: r.status, adminNote: r.admin_note, items: toItems(r.order_items),
+      }));
+    },
+    async decideOrder(id, approve, adminNote) {
+      check(await supabase.rpc('decide_order', { p_order_id: id, p_approve: approve, p_admin_note: adminNote }));
+    },
+    async receiveOrder(id) {
+      check(await supabase.rpc('receive_order', { p_order_id: id }));
+    },
+    async cancelOrder(id) {
+      check(await supabase.rpc('cancel_order', { p_order_id: id }));
+    },
+    async listStaff() {
+      const rows = check(await supabase.from('profiles').select(PROFILE).order('created_at', { ascending: false }));
+      return (rows as ProfileRow[]).map(toProfile);
+    },
+    async setStaff(s) {
+      check(await supabase.rpc('set_staff', {
+        p_user_id: s.id, p_full_name: s.fullName, p_role: s.role, p_branch_id: s.branchId,
+      }));
+    },
+  };
+}

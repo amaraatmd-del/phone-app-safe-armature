@@ -1,0 +1,146 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
+
+import { round2 } from './format';
+import { AppError, type Backend, type Item, type NewRecord, type Order, type Profile, type Sale } from './types';
+
+/**
+ * Supabase холбоогүй үед ашиглах туршилтын өгөгдөл. Зөвхөн энэ төхөөрөмж дээр хадгалагдана.
+ * Дүрэм нь supabase/migrations доторх SQL функцүүдтэй ижил.
+ */
+export const DEMO_CODE = '123456';
+
+const STORAGE_KEY = 'demo-v2';
+
+let profiles: Profile[] = [
+  { id: 'new', fullName: 'Туршилтын шинэ ажилтан', phone: '+97688001122', role: 'new', branchId: null },
+  { id: 'seller', fullName: 'Туршилтын борлуулагч', phone: '', role: 'seller', branchId: 1 },
+  { id: 'admin', fullName: 'Туршилтын менежер', phone: '', role: 'admin', branchId: null },
+];
+let branches = Array.from({ length: 8 }, (_, b) => ({
+  id: b + 1, name: `Салбар ${b + 1}`, address: `Жишээ хаяг ${b + 1}`, phone: '', hours: '09:00-18:00',
+  stock: [[6, 200], [7, 200], [8, 100], [10, 100], [12, 50]].map(([diameter, length], i): Item => ({
+    productId: i + 1, diameter, length, quantity: (((b + 1) * 7 + i * 5 + 3) % (7 + b)) * 5 * length,
+  })),
+}));
+let sales: (Sale & { branchId: number; key: string })[] = [];
+let orders: (Order & { branchId: number; key: string })[] = [];
+let current: string | null = null;
+let listener: ((id: string | null) => void) | null = null;
+
+export function demoSignIn(id: 'seller' | 'admin' | null) {
+  current = id;
+  void save();
+  listener?.(id);
+}
+
+const save = () => AsyncStorage.setItem(STORAGE_KEY, JSON.stringify({ profiles, branches, sales, orders, current }));
+
+async function restore() {
+  try {
+    const saved = await AsyncStorage.getItem(STORAGE_KEY);
+    if (saved) ({ profiles, branches, sales, orders, current } = JSON.parse(saved));
+  } catch (e) {
+    console.warn('Туршилтын өгөгдөл уншигдсангүй', e);
+  }
+}
+
+/** Туршилтын өгөгдлийг анхны байдалд оруулна. */
+export async function demoReset() {
+  ({ profiles, branches, sales, orders } = JSON.parse(initial));
+  demoSignIn(null);
+}
+const initial = JSON.stringify({ profiles, branches, sales, orders });
+const copy = <T,>(v: T): T => JSON.parse(JSON.stringify(v));
+const me = () => profiles.find((p) => p.id === current)!;
+const withSellers = (b: (typeof branches)[number]) =>
+  copy({ ...b, sellers: profiles.filter((p) => p.role === 'seller' && p.branchId === b.id).map((p) => p.fullName) });
+const mine = (r: { branchId: number }) => me().role === 'admin' || me().branchId === r.branchId;
+const rowOf = (branchId: number, productId: number) =>
+  branches[branchId - 1].stock.find((s) => s.productId === productId)!;
+const addStock = (branchId: number, items: Item[]) =>
+  items.forEach((i) => { const row = rowOf(branchId, i.productId); row.quantity = round2(row.quantity + i.quantity); });
+const toRecord = (r: NewRecord, id: number) => ({
+  id, key: r.requestKey, branchId: r.branchId, branchName: branches[r.branchId - 1].name, userId: current,
+  userName: me().fullName, note: r.note, createdAt: new Date().toISOString(),
+  items: r.items.map((i) => ({ ...rowOf(r.branchId, i.productId), quantity: i.quantity })),
+});
+
+const memory: Backend = {
+  onUserChange(cb) {
+    listener = cb;
+    void restore().then(() => listener === cb && cb(current));
+    return () => { listener = null; };
+  },
+  async signInWithProvider() { demoSignIn('seller'); },
+  async sendCode() {},
+  async verifyCode(_phone, code) {
+    if (code !== DEMO_CODE) throw new AppError('Код буруу эсвэл хугацаа нь дууссан байна.');
+    demoSignIn('seller');
+  },
+  async signOut() { demoSignIn(null); },
+  async getProfile(id) { return copy(profiles.find((p) => p.id === id)!); },
+  async listBranches() { return branches.map(withSellers); },
+  async getBranch(id) { return withSellers(branches[id - 1]); },
+  async setBranch(info) { Object.assign(branches[info.id - 1], info); },
+  async setStock(branchId, productId, quantity) { rowOf(branchId, productId).quantity = quantity; },
+  async recordSale(r) {
+    if (sales.some((s) => s.key === r.requestKey)) return;
+    const sale = { ...toRecord(r, 1001 + sales.length), status: 'done' as const };
+    const short = sale.items.find((i) => rowOf(r.branchId, i.productId).quantity < i.quantity);
+    if (short) throw new AppError(`Ø${short.diameter} арматурын үлдэгдэл хүрэлцэхгүй байна`);
+    addStock(r.branchId, sale.items.map((i) => ({ ...i, quantity: -i.quantity })));
+    sales = [sale, ...sales];
+  },
+  async listSales() { return copy(sales.filter(mine)); },
+  async voidSale(id) {
+    const sale = sales.find((s) => s.id === id && s.status === 'done');
+    if (!sale) throw new AppError('Энэ борлуулалтыг буцаах боломжгүй');
+    sale.status = 'voided';
+    addStock(sale.branchId, sale.items);
+  },
+  async createOrder(r) {
+    if (orders.some((o) => o.key === r.requestKey)) return;
+    orders = [{ ...toRecord(r, 1001 + orders.length), status: 'pending', adminNote: '' }, ...orders];
+  },
+  async listOrders(active) {
+    return copy(orders.filter((o) => mine(o) && ['pending', 'approved'].includes(o.status) === active));
+  },
+  async decideOrder(id, approve, adminNote) {
+    const order = orders.find((o) => o.id === id && o.status === 'pending');
+    if (!order) throw new AppError('Энэ захиалга аль хэдийн шийдэгдсэн байна');
+    order.status = approve ? 'approved' : 'rejected';
+    order.adminNote = adminNote;
+  },
+  async receiveOrder(id) {
+    const order = orders.find((o) => o.id === id && o.status === 'approved' && mine(o));
+    if (!order) throw new AppError('Энэ захиалгыг хүлээн авах боломжгүй');
+    order.status = 'received';
+    addStock(order.branchId, order.items);
+  },
+  async cancelOrder(id) {
+    const order = orders.find((o) => o.id === id && o.userId === current && o.status === 'pending');
+    if (!order) throw new AppError('Энэ захиалгыг цуцлах боломжгүй');
+    order.status = 'cancelled';
+  },
+  async listStaff() { return copy(profiles); },
+  async setStaff(s) { Object.assign(profiles.find((p) => p.id === s.id)!, s); },
+};
+
+/** Өөрчлөлт бүрийн дараа хадгална. */
+const saved = <A extends unknown[]>(action: (...args: A) => Promise<void>) => async (...args: A) => {
+  await action(...args);
+  await save();
+};
+
+export const demoBackend: Backend = {
+  ...memory,
+  setBranch: saved(memory.setBranch),
+  setStock: saved(memory.setStock),
+  recordSale: saved(memory.recordSale),
+  voidSale: saved(memory.voidSale),
+  createOrder: saved(memory.createOrder),
+  decideOrder: saved(memory.decideOrder),
+  receiveOrder: saved(memory.receiveOrder),
+  cancelOrder: saved(memory.cancelOrder),
+  setStaff: saved(memory.setStaff),
+};

@@ -1,0 +1,48 @@
+import Ionicons from '@expo/vector-icons/Ionicons';
+import { Tabs, useIsFocused } from 'expo-router';
+import type { ComponentProps, ReactNode } from 'react';
+import { View, type ColorValue } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+
+import { Backdrop, BrandHeader } from '@/components/brand';
+import { colors } from '@/components/ui';
+import { useProfile } from '@/lib/session';
+
+const icon = (name: ComponentProps<typeof Ionicons>['name']) =>
+  function TabIcon({ color, size }: { color: ColorValue | number | null | undefined; size: number }) {
+    return <Ionicons name={name} color={color as string} size={size} />;
+  };
+
+/** Дэлгэц бүр өөрийн тунгалаг биш дэвсгэртэй: эс бөгөөс өмнөх цэс доогуур нь харагдана. */
+function TabScreen({ title, children }: { title?: string; children: ReactNode }) {
+  const focused = useIsFocused();
+  return (
+    <View style={{ flex: 1, backgroundColor: colors.bg }}>
+      <Backdrop still={!focused} />
+      <BrandHeader title={title} />
+      <View style={{ flex: 1 }}>{children}</View>
+    </View>
+  );
+}
+
+export default function TabLayout() {
+  const insets = useSafeAreaInsets();
+  const isAdmin = useProfile().role === 'admin';
+  return (
+    <Tabs
+      screenLayout={({ options, children }) => <TabScreen title={options.title}>{children}</TabScreen>}
+      screenOptions={{
+        headerShown: false, tabBarActiveTintColor: colors.primary, tabBarInactiveTintColor: colors.muted,
+        tabBarLabelStyle: { fontSize: 11 }, sceneStyle: { backgroundColor: colors.bg },
+        tabBarStyle: { height: 62 + insets.bottom, backgroundColor: colors.solid, borderColor: colors.line },
+      }}>
+      <Tabs.Screen name="index" options={{ title: 'Салбарууд', tabBarLabel: 'Салбар', tabBarIcon: icon('business-outline') }} />
+      <Tabs.Screen name="sales" options={{ title: 'Борлуулалт', tabBarIcon: icon('trending-down-outline') }} />
+      <Tabs.Screen name="orders" options={{ title: 'Нэмэлт захиалга', tabBarLabel: 'Захиалга', tabBarIcon: icon('receipt-outline') }} />
+      <Tabs.Protected guard={isAdmin}>
+        <Tabs.Screen name="staff" options={{ title: 'Ажилтнууд', tabBarLabel: 'Ажилтан', tabBarIcon: icon('people-outline') }} />
+      </Tabs.Protected>
+      <Tabs.Screen name="profile" options={{ title: 'Бүртгэл', tabBarIcon: icon('person-outline') }} />
+    </Tabs>
+  );
+}

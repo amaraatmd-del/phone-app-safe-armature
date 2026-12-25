@@ -39,3 +39,12 @@ yarn-error.*
 # generated native folders
 /ios
 /android
+
+.env
+.env.local
+.vercel
+.env*
+!.env.example
+
+# Менежерийн утасны дугаар агуулдаг тул нээлттэй repo-д оруулахгүй.
+supabase/config.jsonc
