@@ -8,7 +8,7 @@ export type Product = { productId: number; diameter: number; /** Нэг боод
 /** `quantity` үргэлж МЕТРЭЭР. */
 export type Item = Product & { quantity: number };
 export type BranchInfo = { id: number; name: string; address: string; phone: string; /** Цагийн хуваарь */ hours: string };
-export type Branch = BranchInfo & { /** Борлуулагчдын нэр */ sellers: string[]; stock: Item[] };
+export type Branch = BranchInfo & { /** Борлуулагчдын нэр */ sellers: string[]; /** Зураг сольсон огноо; зураггүй бол null */ photoAt: string | null; stock: Item[] };
 
 type RecordBase = {
   id: number; branchName: string; userId: string | null; userName: string; note: string; createdAt: string; items: Item[];
@@ -36,6 +36,8 @@ export interface Backend {
   listBranches(): Promise<Branch[]>;
   getBranch(id: number): Promise<Branch>;
   setBranch(info: BranchInfo): Promise<void>;
+  getBranchPhoto(id: number): Promise<string | null>;
+  setBranchPhoto(id: number, image: string): Promise<void>;
   setStock(branchId: number, productId: number, quantity: number): Promise<void>;
   recordSale(sale: NewRecord): Promise<void>;
   /** Борлуулагчид өөрийн салбарынх, менежерт бүх салбарынх ирнэ. */

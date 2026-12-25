@@ -85,7 +85,7 @@ export default function BranchScreen() {
         keyboardShouldPersistTaps="handled" refreshing={refreshing} onRefresh={() => void refresh()} extraData={[entries, mode]} {...listFooter}
         ListHeaderComponent={data ? (
           <View style={{ gap: 12, paddingBottom: 4 }}>
-            <BranchPanel branch={data} canEdit={profile.role === 'admin'} onSaved={reload} />
+            <BranchPanel branch={data} canEdit={profile.role === 'admin'} canUse={canUse} onSaved={reload} />
             {!data.stock.length ? null : canUse ? (
               <>
                 <Segments value={mode} onChange={changeMode} options={modes.map((value) => ({ value, label: copy[value].tab }))} />

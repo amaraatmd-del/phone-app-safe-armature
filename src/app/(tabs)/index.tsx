@@ -2,7 +2,7 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import { router } from 'expo-router';
 import { FlatList, Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 
-import { BranchLines } from '@/components/BranchInfo';
+import { BranchLines, BranchPhoto } from '@/components/BranchInfo';
 import { listFooter } from '@/components/brand';
 import { ErrorText, ListState, colors } from '@/components/ui';
 import { backend } from '@/lib/backend';
@@ -33,6 +33,7 @@ function BranchCard({ branch, own }: { branch: Branch; own: boolean }) {
   return (
     <Pressable accessibilityRole="button" style={({ pressed }) => [s.card, own && s.own, pressed && { opacity: 0.7 }]}
       onPress={() => router.push({ pathname: '/branch/[id]', params: { id: branch.id, name: branch.name } })}>
+      <BranchPhoto branch={branch} />
       <View style={s.head}>
         <Text style={s.name}>{branch.name}</Text>
         {own && <Text style={s.ownTag}>Таны салбар</Text>}

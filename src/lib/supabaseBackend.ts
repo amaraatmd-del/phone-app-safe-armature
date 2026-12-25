@@ -13,13 +13,13 @@ type RecordRow = {
 };
 type SaleRow = RecordRow & { status: SaleStatus; sale_items: ItemRow[] };
 type OrderRow = RecordRow & { status: OrderStatus; admin_note: string; order_items: ItemRow[] };
-type BranchRow = BranchInfo & { stock: ItemRow[] };
+type BranchRow = BranchInfo & { photo_at: string | null; stock: ItemRow[] };
 type SellerRow = { branch_id: number; seller_name: string };
 type ProfileRow = { id: string; full_name: string; phone: string; role: Role; branch_id: number | null; email: string; created_at: string };
 
 const ITEM = '(quantity, products(id, diameter_mm, length_m))';
 const RECORD = 'id, status, user_id, user_name, note, created_at, branches(name)';
-const BRANCH = `id, name, address, phone, hours, stock${ITEM}`;
+const BRANCH = `id, name, address, phone, hours, photo_at, stock${ITEM}`;
 const PROFILE = 'id, full_name, email, phone, role, branch_id, created_at';
 
 const toItems = (rows: ItemRow[]): Item[] =>
@@ -32,8 +32,8 @@ const toItems = (rows: ItemRow[]): Item[] =>
 const toRecord = (r: RecordRow) => ({
   id: r.id, branchName: r.branches.name, userId: r.user_id, userName: r.user_name, note: r.note, createdAt: r.created_at,
 });
-const toBranch = ({ stock, ...b }: BranchRow, sellers: SellerRow[]): Branch => ({
-  ...b, stock: toItems(stock), sellers: sellers.filter((x) => x.branch_id === b.id).map((x) => x.seller_name),
+const toBranch = ({ stock, photo_at, ...b }: BranchRow, sellers: SellerRow[]): Branch => ({
+  ...b, photoAt: photo_at, stock: toItems(stock), sellers: sellers.filter((x) => x.branch_id === b.id).map((x) => x.seller_name),
 });
 const toProfile = (p: ProfileRow): Profile => ({
   id: p.id, fullName: p.full_name, phone: p.phone, role: p.role, branchId: p.branch_id, email: p.email, createdAt: p.created_at,
@@ -120,6 +120,14 @@ export function createSupabaseBackend(url: string, key: string): Backend {
       check(await supabase.rpc('set_branch', {
         p_branch_id: b.id, p_name: b.name, p_address: b.address, p_phone: b.phone, p_hours: b.hours,
       }));
+    },
+    async getBranchPhoto(id) {
+      const { data, error } = await supabase.from('branch_photos').select('image').eq('branch_id', id).maybeSingle();
+      if (error) throw new Error(error.message);
+      return (data?.image as string | undefined) ?? null;
+    },
+    async setBranchPhoto(id, image) {
+      check(await supabase.rpc('set_branch_photo', { p_branch_id: id, p_image: image }));
     },
     async setStock(branchId, productId, quantity) {
       check(await supabase.rpc('set_stock', { p_branch_id: branchId, p_product_id: productId, p_quantity: quantity }));

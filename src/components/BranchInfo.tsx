@@ -1,11 +1,41 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { useState, type ComponentProps } from 'react';
-import { Linking, StyleSheet, Text, View } from 'react-native';
+import { useEffect, useState, type ComponentProps } from 'react';
+import { Image, Linking, StyleSheet, Text, View } from 'react-native';
 
 import { backend } from '@/lib/backend';
 import { errorText } from '@/lib/format';
 import type { Branch } from '@/lib/types';
+import { PhotoButton } from './Avatar';
 import { Button, ErrorText, Field, colors } from './ui';
+
+/** photoAt түлхүүрт орсон тул зураг солигдоход л дахин татна. */
+const photos = new Map<string, Promise<string | null>>();
+function loadPhoto(id: number, photoAt: string) {
+  const key = `${id}:${photoAt}`;
+  let photo = photos.get(key);
+  if (!photo) {
+    photo = backend.getBranchPhoto(id).catch(() => { photos.delete(key); return null; });
+    photos.set(key, photo);
+  }
+  return photo;
+}
+
+/** Салбарын зураг. Оруулаагүй бол зай эзлэхгүй. */
+export function BranchPhoto({ branch: { id, name, photoAt } }: { branch: Branch }) {
+  const [image, setImage] = useState<string | null>(null);
+  useEffect(() => {
+    if (!photoAt) return;
+    let active = true;
+    void loadPhoto(id, photoAt).then((loaded) => { if (active) setImage(loaded); });
+    return () => { active = false; };
+  }, [id, photoAt]);
+  if (!photoAt) return null;
+  return (
+    <View style={s.photo}>
+      {image && <Image source={{ uri: image }} style={StyleSheet.absoluteFill} resizeMode="cover" accessibilityLabel={`${name} зураг`} />}
+    </View>
+  );
+}
 
 function Line({ icon, text, missing }: { icon: ComponentProps<typeof Ionicons>['name']; text: string; missing: string }) {
   return (
@@ -29,7 +59,9 @@ export function BranchLines({ branch }: { branch: Branch }) {
 }
 
 /** Салбарын дэлгэцийн дээд карт. Менежер эндээс мэдээллийг засна. */
-export function BranchPanel({ branch, canEdit, onSaved }: { branch: Branch; canEdit: boolean; onSaved: () => Promise<void> }) {
+export function BranchPanel({ branch, canEdit, canUse, onSaved }: {
+  branch: Branch; canEdit: boolean; canUse: boolean; onSaved: () => Promise<void>;
+}) {
   const [form, setForm] = useState<Pick<Branch, 'name' | 'address' | 'phone' | 'hours'> | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -47,6 +79,14 @@ export function BranchPanel({ branch, canEdit, onSaved }: { branch: Branch; canE
       setForm(null);
     } catch (e) { setError(errorText(e)); }
     setBusy(false);
+  }
+
+  async function changePhoto(image: string) {
+    setError('');
+    try {
+      await backend.setBranchPhoto(branch.id, image);
+      await onSaved();
+    } catch (e) { setError(errorText(e)); }
   }
 
   if (form) {
@@ -67,6 +107,7 @@ export function BranchPanel({ branch, canEdit, onSaved }: { branch: Branch; canE
   const dial = branch.phone.split(/[,;/]/)[0].replace(/[^\d+]/g, '');
   return (
     <View style={s.panel}>
+      <BranchPhoto branch={branch} />
       <BranchLines branch={branch} />
       {(!!dial || canEdit) && (
         <View style={s.actions}>
@@ -77,12 +118,14 @@ export function BranchPanel({ branch, canEdit, onSaved }: { branch: Branch; canE
           )}
         </View>
       )}
+      {canUse && <PhotoButton shape="branch" title={branch.photoAt ? 'Салбарын зураг солих' : 'Салбарын зураг оруулах'} onPick={changePhoto} />}
       <ErrorText>{error}</ErrorText>
     </View>
   );
 }
 
 const s = StyleSheet.create({
+  photo: { width: '100%', aspectRatio: 16 / 9, borderRadius: 16, overflow: 'hidden', backgroundColor: colors.field },
   line: { flexDirection: 'row', gap: 10 },
   text: { flex: 1, fontSize: 15, lineHeight: 21, color: colors.ink },
   hint: { fontSize: 14, color: colors.muted },

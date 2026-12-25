@@ -9,7 +9,7 @@ import { AppError, type Backend, type Item, type NewRecord, type Order, type Pro
  */
 export const DEMO_PASSWORD = '12345678';
 
-const STORAGE_KEY = 'demo-v3';
+const STORAGE_KEY = 'demo-v4';
 
 type Account = Profile & { password: string; photo: string | null };
 const account = (id: string, fullName: string, role: Profile['role'], branchId: number | null): Account => ({
@@ -24,11 +24,12 @@ let profiles: Account[] = [
 const loginName = (name: string) => cleanName(name).toLowerCase();
 const publicProfile = ({ password: _password, photo: _photo, ...p }: Account): Profile => p;
 let branches = Array.from({ length: 8 }, (_, b) => ({
-  id: b + 1, name: `Салбар ${b + 1}`, address: `Жишээ хаяг ${b + 1}`, phone: '', hours: '09:00-18:00',
+  id: b + 1, name: `Салбар ${b + 1}`, address: `Жишээ хаяг ${b + 1}`, phone: '', hours: '09:00-18:00', photoAt: null as string | null,
   stock: [[6, 200], [7, 200], [8, 100], [10, 100], [12, 50]].map(([diameter, length], i): Item => ({
     productId: i + 1, diameter, length, quantity: (((b + 1) * 7 + i * 5 + 3) % (7 + b)) * 5 * length,
   })),
 }));
+let branchPhotos: Record<number, string> = {};
 let sales: (Sale & { branchId: number; key: string })[] = [];
 let orders: (Order & { branchId: number; key: string })[] = [];
 let current: string | null = null;
@@ -40,12 +41,12 @@ export function demoSignIn(id: string | null) {
   listener?.(id);
 }
 
-const save = () => AsyncStorage.setItem(STORAGE_KEY, JSON.stringify({ profiles, branches, sales, orders, current }));
+const save = () => AsyncStorage.setItem(STORAGE_KEY, JSON.stringify({ profiles, branches, branchPhotos, sales, orders, current }));
 
 async function restore() {
   try {
     const saved = await AsyncStorage.getItem(STORAGE_KEY);
-    if (saved) ({ profiles, branches, sales, orders, current } = JSON.parse(saved));
+    if (saved) ({ profiles, branches, branchPhotos, sales, orders, current } = JSON.parse(saved));
   } catch (e) {
     console.warn('Туршилтын өгөгдөл уншигдсангүй', e);
   }
@@ -53,10 +54,10 @@ async function restore() {
 
 /** Туршилтын өгөгдлийг анхны байдалд оруулна. */
 export async function demoReset() {
-  ({ profiles, branches, sales, orders } = JSON.parse(initial));
+  ({ profiles, branches, branchPhotos, sales, orders } = JSON.parse(initial));
   demoSignIn(null);
 }
-const initial = JSON.stringify({ profiles, branches, sales, orders });
+const initial = JSON.stringify({ profiles, branches, branchPhotos, sales, orders });
 const copy = <T,>(v: T): T => JSON.parse(JSON.stringify(v));
 const me = () => profiles.find((p) => p.id === current)!;
 const withSellers = (b: (typeof branches)[number]) =>
@@ -96,6 +97,8 @@ const memory: Backend = {
   async listBranches() { return branches.map(withSellers); },
   async getBranch(id) { return withSellers(branches[id - 1]); },
   async setBranch(info) { Object.assign(branches[info.id - 1], info); },
+  async getBranchPhoto(id) { return branchPhotos[id] ?? null; },
+  async setBranchPhoto(id, image) { branchPhotos[id] = image; branches[id - 1].photoAt = new Date().toISOString(); },
   async setStock(branchId, productId, quantity) { rowOf(branchId, productId).quantity = quantity; },
   async recordSale(r) {
     if (sales.some((s) => s.key === r.requestKey)) return;
@@ -150,6 +153,7 @@ const saved = <A extends unknown[]>(action: (...args: A) => Promise<void>) => as
 export const demoBackend: Backend = {
   ...memory,
   setBranch: saved(memory.setBranch),
+  setBranchPhoto: saved(memory.setBranchPhoto),
   setStock: saved(memory.setStock),
   recordSale: saved(memory.recordSale),
   voidSale: saved(memory.voidSale),

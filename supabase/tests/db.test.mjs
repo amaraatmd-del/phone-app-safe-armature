@@ -77,6 +77,19 @@ const tests = {
     assert.equal((await as(NEW, 'select * from branch_sellers()')).length, 0);
     await assert.rejects(as(null, 'select * from branch_sellers()', [], 'anon'), /permission denied/);
   },
+  'салбарын зураг: менежер бүгдийг, борлуулагч зөвхөн өөрийнхийг солино, ажилтан бүр харна': async () => {
+    const q = 'select set_branch_photo($1,$2)', img = 'data:image/jpeg;base64,AAAA';
+    await as(A, q, [1, img]);
+    await assert.rejects(as(A, q, [2, img]), /өөрийн салбарын/);
+    await as(ADMIN, q, [2, img]);
+    for (const bad of ['https://x.mn/a.jpg', 'data:image/svg+xml;base64,AAAA', img + 'A'.repeat(500000)]) await assert.rejects(as(A, q, [1, bad]), /check/);
+    assert.equal((await as(B, 'select * from branch_photos')).length, 2);
+    assert.equal((await as(NEW, 'select * from branch_photos')).length, 0);
+    await assert.rejects(as(null, 'select * from branch_photos', [], 'anon'), /permission denied/);
+    const at = async () => (await db.query('select photo_at t from branches where id=1')).rows[0].t.getTime();
+    const before = await at(); await new Promise((r) => setTimeout(r, 5)); await as(A, q, [1, img + 'AAAA']);
+    assert.ok(await at() > before);
+  },
   'нэвтрээгүй хүн юу ч уншихгүй': async () => {
     for (const t of ['branches', 'stock', 'orders', 'sales', 'profiles'])
       await assert.rejects(as(null, `select * from ${t}`, [], 'anon'), /permission denied/);

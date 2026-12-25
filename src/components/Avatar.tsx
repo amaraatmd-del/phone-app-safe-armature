@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react';
 import { Image, StyleSheet, View } from 'react-native';
 
 import { backend } from '@/lib/backend';
-import { pickPhoto } from '@/lib/photo';
+import { pickPhoto, type PhotoShape } from '@/lib/photo';
 import { Button, ErrorText, colors } from './ui';
 
 /** Жагсаалт 20 секунд тутам шинэчлэгдэхэд зургийг дахин татахгүй. */
@@ -35,15 +35,17 @@ export function Avatar({ userId, size }: { userId: string; size: number }) {
   return <Photo image={image} size={size} />;
 }
 
-export function PhotoButton({ title, onPick }: { title: string; onPick: (image: string) => void }) {
+export function PhotoButton({ title, shape = 'profile', onPick }: {
+  title: string; shape?: PhotoShape; onPick: (image: string) => void | Promise<void>;
+}) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   async function pick() {
     setBusy(true);
     setError('');
     try {
-      const image = await pickPhoto();
-      if (image) onPick(image);
+      const image = await pickPhoto(shape);
+      if (image) await onPick(image);
     } catch (e) {
       console.warn(e);
       setError('Зургийг нээж чадсангүй. Өөр зураг сонгоно уу.');
