@@ -32,7 +32,7 @@ function Navigator() {
     );
   }
   if (userId === undefined || (userId && !profile)) return <Loading />;
-  if (profile?.role === 'new') return <Waiting onRetry={retry} />;
+  if (profile?.role === 'new') return <Waiting name={profile.fullName} onRetry={retry} />;
   return (
     <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.bg } }}>
       <Stack.Protected guard={!!profile}>
@@ -41,15 +41,14 @@ function Navigator() {
       </Stack.Protected>
       <Stack.Protected guard={!profile}>
         <Stack.Screen name="sign-in" />
+        <Stack.Screen name="sign-up" />
       </Stack.Protected>
-      {/* OAuth-оос буцах холбоос Android дээр энд ирдэг. */}
-      <Stack.Screen name="auth-callback" />
     </Stack>
   );
 }
 
 /** Нэвтэрсэн боловч менежер салбарт нь бүртгээгүй ажилтан. */
-function Waiting({ onRetry }: { onRetry: () => void }) {
+function Waiting({ name, onRetry }: { name: string; onRetry: () => void }) {
   return (
     <View style={{ flex: 1 }}>
       <Backdrop />
@@ -57,6 +56,7 @@ function Waiting({ onRetry }: { onRetry: () => void }) {
       <View style={s.waiting}>
         <Text style={s.title}>Менежерийн зөвшөөрөл хүлээж байна</Text>
         <Text style={s.text}>Менежер таныг салбарт тань бүртгэсний дараа апп нээгдэнэ. Менежертээ хэлээрэй.</Text>
+        <Text style={s.text}>Дараа нэвтрэх нэр: <Text style={{ color: colors.ink, fontWeight: '700' }}>{name}</Text></Text>
         <Button title="Дахин шалгах" onPress={onRetry} />
         <Button kind="outline" title="Гарах" onPress={() => void backend.signOut()} />
       </View>

@@ -28,7 +28,15 @@
       "expo-router",
       "expo-status-bar",
       "expo-web-browser",
-      "expo-font"
+      "expo-font",
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Профайл зураг сонгоход ашиглана.",
+          "cameraPermission": false,
+          "microphonePermission": false
+        }
+      ]
     ],
     "scheme": "safearmature"
   }

@@ -1,9 +1,9 @@
 export type Role = 'new' | 'seller' | 'admin';
 export type SaleStatus = 'done' | 'voided';
 export type OrderStatus = 'pending' | 'approved' | 'received' | 'rejected' | 'cancelled';
-export type Provider = 'google' | 'facebook';
 
-export type Profile = { id: string; fullName: string; phone: string; role: Role; branchId: number | null };
+export type Profile = { id: string; fullName: string; email: string; phone: string; role: Role; branchId: number | null; createdAt: string };
+export type NewAccount = { fullName: string; email: string; phone: string; password: string; /** data:image/jpeg;base64 */ photo: string | null };
 export type Product = { productId: number; diameter: number; /** Нэг боодлын урт, м */ length: number };
 /** `quantity` үргэлж МЕТРЭЭР. */
 export type Item = Product & { quantity: number };
@@ -26,11 +26,13 @@ export type NewRecord = {
 
 export interface Backend {
   onUserChange(cb: (userId: string | null) => void): () => void;
-  signInWithProvider(provider: Provider): Promise<void>;
-  sendCode(phone: string): Promise<void>;
-  verifyCode(phone: string, code: string): Promise<void>;
+  /** `name`: бүртгүүлсэн овог, нэр. */
+  signIn(name: string, password: string): Promise<void>;
+  signUp(account: NewAccount): Promise<void>;
   signOut(): Promise<void>;
   getProfile(userId: string): Promise<Profile>;
+  getPhoto(userId: string): Promise<string | null>;
+  setPhoto(image: string): Promise<void>;
   listBranches(): Promise<Branch[]>;
   getBranch(id: number): Promise<Branch>;
   setBranch(info: BranchInfo): Promise<void>;
@@ -46,6 +48,8 @@ export interface Backend {
   cancelOrder(id: number): Promise<void>;
   listStaff(): Promise<Profile[]>;
   setStaff(staff: Pick<Profile, 'id' | 'fullName' | 'role' | 'branchId'>): Promise<void>;
+  /** Бүртгэлийг бүрмөсөн устгана; борлуулалтын түүх үлдэнэ. */
+  deleteStaff(id: string): Promise<void>;
 }
 
 /** Хэрэглэгчид шууд харуулж болох мессежтэй алдаа. */

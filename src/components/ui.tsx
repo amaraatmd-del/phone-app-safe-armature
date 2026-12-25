@@ -1,4 +1,5 @@
-import type { ReactNode } from 'react';
+import Ionicons from '@expo/vector-icons/Ionicons';
+import { useState, type ReactNode } from 'react';
 import {
   ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View, type StyleProp, type TextInputProps, type ViewStyle,
 } from 'react-native';
@@ -34,6 +35,18 @@ export function Field({ label, style, ...props }: TextInputProps & { label: stri
     <View style={{ gap: 6 }}>
       <Text style={s.label}>{label}</Text>
       <TextInput accessibilityLabel={label} placeholderTextColor={colors.placeholder} style={[s.input, style]} {...props} />
+    </View>
+  );
+}
+
+export function PasswordField({ label, ...props }: TextInputProps & { label: string }) {
+  const [shown, setShown] = useState(false);
+  return (
+    <View>
+      <Field label={label} secureTextEntry={!shown} autoCapitalize="none" autoCorrect={false} maxLength={72} style={{ paddingRight: 52 }} {...props} />
+      <Pressable accessibilityRole="button" accessibilityLabel={shown ? 'Нууц үгийг нуух' : 'Нууц үгийг харах'} style={s.eye} onPress={() => setShown(!shown)}>
+        <Ionicons name={shown ? 'eye-off-outline' : 'eye-outline'} size={21} color={colors.muted} />
+      </Pressable>
     </View>
   );
 }
@@ -100,6 +113,7 @@ const s = StyleSheet.create({
   buttonText: { fontSize: 16, fontWeight: '600' },
   label: { fontSize: 14, fontWeight: '600', color: colors.ink },
   input: { minHeight: 48, borderWidth: 1, borderColor: colors.fieldLine, borderRadius: 12, paddingHorizontal: 14, fontSize: 16, color: colors.ink, backgroundColor: colors.field },
+  eye: { position: 'absolute', right: 2, bottom: 0, width: 48, height: 48, alignItems: 'center', justifyContent: 'center' },
   error: { color: colors.danger, fontSize: 14, lineHeight: 20 },
   center: { flexGrow: 1, minHeight: 200, alignItems: 'center', justifyContent: 'center', gap: 14, padding: 24 },
   muted: { color: colors.muted, fontSize: 15, textAlign: 'center' },

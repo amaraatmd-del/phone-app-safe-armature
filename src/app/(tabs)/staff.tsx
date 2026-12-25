@@ -2,9 +2,11 @@ import { useCallback, useState } from 'react';
 import { FlatList, StyleSheet, Text, View } from 'react-native';
 
 import { listFooter } from '@/components/brand';
+import { Avatar } from '@/components/Avatar';
+import { ConfirmAction } from '@/components/RecordCard';
 import { Button, ErrorText, Field, ListState, Segments, colors } from '@/components/ui';
 import { backend } from '@/lib/backend';
-import { errorText, localPhone, roleLabel } from '@/lib/format';
+import { cleanName, errorText, formatDate, localPhone, roleLabel } from '@/lib/format';
 import { useProfile } from '@/lib/session';
 import type { Branch, Profile, Role } from '@/lib/types';
 import { useLoad } from '@/lib/useLoad';
@@ -21,11 +23,23 @@ export default function Staff() {
     <FlatList
       data={data?.staff} keyExtractor={(p) => p.id} contentContainerStyle={s.list} keyboardShouldPersistTaps="handled"
       refreshing={refreshing} onRefresh={() => void refresh()} {...listFooter}
-      ListHeaderComponent={data && error ? <ErrorText>{error}</ErrorText> : undefined}
+      ListHeaderComponent={data ? (
+        <View style={{ gap: 12 }}>
+          <View style={s.counts}>
+            <Count label="Бүртгэлтэй хүн" value={data.staff.length} />
+            <Count label="Эрх хүлээж буй" value={data.staff.filter((p) => p.role === 'new').length} />
+          </View>
+          <ErrorText>{error}</ErrorText>
+        </View>
+      ) : undefined}
       ListEmptyComponent={<ListState loading={!data} error={error} empty="Ажилтан алга." onRetry={() => void reload()} />}
       renderItem={({ item }) => <StaffCard person={item} branches={data!.branches} onDone={reload} />}
     />
   );
+}
+
+function Count({ label, value }: { label: string; value: number }) {
+  return <View style={s.count}><Text style={s.countValue}>{value}</Text><Text style={s.meta}>{label}</Text></View>;
 }
 
 function StaffCard({ person, branches, onDone }: { person: Profile; branches: Branch[]; onDone: () => Promise<void> }) {
@@ -45,11 +59,12 @@ function StaffCard({ person, branches, onDone }: { person: Profile; branches: Br
     setEditing(true);
   };
   async function save() {
+    if (!cleanName(name)) return setError('Нэр оруулна уу. Ажилтан энэ нэрээр нэвтэрнэ.');
     if (role === 'seller' && !branchId) return setError('Салбар сонгоно уу.');
     setBusy(true);
     setError('');
     try {
-      await backend.setStaff({ id: person.id, fullName: name.trim(), role, branchId: role === 'seller' ? Number(branchId) : null });
+      await backend.setStaff({ id: person.id, fullName: cleanName(name), role, branchId: role === 'seller' ? Number(branchId) : null });
       await onDone();
       setEditing(false);
     } catch (e) { setError(errorText(e)); }
@@ -59,14 +74,21 @@ function StaffCard({ person, branches, onDone }: { person: Profile; branches: Br
 
   return (
     <View style={s.card}>
-      <Text style={s.name}>{person.fullName || localPhone(person.phone) || 'Нэргүй'}</Text>
-      {!!person.phone && <Text style={s.meta}>{localPhone(person.phone)}</Text>}
-      <Text style={[s.meta, person.role === 'new' && { color: colors.wait, fontWeight: '600' }]}>
-        {roleLabel[person.role]}{branch ? `, ${branch.name}` : ''}
-      </Text>
+      <View style={s.person}>
+        <Avatar userId={person.id} size={56} />
+        <View style={{ flex: 1, gap: 2 }}>
+          <Text style={s.name}>{person.fullName || localPhone(person.phone) || 'Нэргүй'}{isMe ? ' (та)' : ''}</Text>
+          <Text style={[s.meta, person.role === 'new' && { color: colors.wait, fontWeight: '600' }]}>
+            {roleLabel[person.role]}{branch ? `, ${branch.name}` : ''}
+          </Text>
+          {!!person.email && <Text style={s.meta}>{person.email}</Text>}
+          {!!person.phone && <Text style={s.meta}>{localPhone(person.phone)}</Text>}
+          <Text style={s.meta}>Бүртгүүлсэн: {formatDate(person.createdAt)}</Text>
+        </View>
+      </View>
       {editing ? (
         <>
-          <Field label="Нэр" value={name} onChangeText={setName} maxLength={100} />
+          <Field label="Овог нэр (нэвтрэх нэр)" value={name} onChangeText={setName} maxLength={100} />
           <Text style={s.label}>Эрх</Text>
           <Segments value={role} onChange={setRole}
             options={(['seller', 'admin', 'new'] as const).map((value) => ({ value, label: roleLabel[value] }))} />
@@ -81,7 +103,14 @@ function StaffCard({ person, branches, onDone }: { person: Profile; branches: Br
           <Button kind="outline" title="Болих" disabled={busy} onPress={() => setEditing(false)} />
         </>
       ) : (
-        !isMe && <Button kind={person.role === 'new' ? 'primary' : 'outline'} title={person.role === 'new' ? 'Эрх өгөх' : 'Өөрчлөх'} onPress={start} />
+        !isMe && (
+          <>
+            <Button kind={person.role === 'new' ? 'primary' : 'outline'} title={person.role === 'new' ? 'Эрх өгөх' : 'Өөрчлөх'} onPress={start} />
+            <ConfirmAction danger title="Бүртгэл хасах" confirm="Тийм, хасах"
+              hint="Энэ хүн дахин нэвтэрч чадахгүй. Бүртгэсэн борлуулалт, захиалга нь түүхэнд үлдэнэ. Сэргээх боломжгүй."
+              onConfirm={async () => { await backend.deleteStaff(person.id); await onDone(); }} />
+          </>
+        )
       )}
     </View>
   );
@@ -90,6 +119,10 @@ function StaffCard({ person, branches, onDone }: { person: Profile; branches: Br
 const s = StyleSheet.create({
   list: { padding: 16, gap: 12, flexGrow: 1, width: '100%', maxWidth: 640, alignSelf: 'center' },
   card: { backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.line, borderRadius: 20, padding: 16, gap: 8 },
+  person: { flexDirection: 'row', gap: 14 },
+  counts: { flexDirection: 'row', gap: 12 },
+  count: { flex: 1, padding: 16, borderRadius: 20, borderWidth: 1, borderColor: colors.line, backgroundColor: colors.surface },
+  countValue: { fontSize: 28, fontWeight: '800', color: colors.ink, fontVariant: ['tabular-nums'] },
   name: { fontSize: 18, fontWeight: '700', color: colors.ink },
   meta: { fontSize: 14, color: colors.muted },
   label: { fontSize: 14, fontWeight: '600', color: colors.ink, marginTop: 4 },

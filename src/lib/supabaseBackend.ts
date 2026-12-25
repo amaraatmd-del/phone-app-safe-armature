@@ -1,7 +1,5 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { createClient } from '@supabase/supabase-js';
-import * as Linking from 'expo-linking';
-import * as WebBrowser from 'expo-web-browser';
 import { AppState, Platform } from 'react-native';
 
 import {
@@ -17,12 +15,12 @@ type SaleRow = RecordRow & { status: SaleStatus; sale_items: ItemRow[] };
 type OrderRow = RecordRow & { status: OrderStatus; admin_note: string; order_items: ItemRow[] };
 type BranchRow = BranchInfo & { stock: ItemRow[] };
 type SellerRow = { branch_id: number; seller_name: string };
-type ProfileRow = { id: string; full_name: string; phone: string; role: Role; branch_id: number | null };
+type ProfileRow = { id: string; full_name: string; phone: string; role: Role; branch_id: number | null; email: string; created_at: string };
 
 const ITEM = '(quantity, products(id, diameter_mm, length_m))';
 const RECORD = 'id, status, user_id, user_name, note, created_at, branches(name)';
 const BRANCH = `id, name, address, phone, hours, stock${ITEM}`;
-const PROFILE = 'id, full_name, phone, role, branch_id';
+const PROFILE = 'id, full_name, email, phone, role, branch_id, created_at';
 
 const toItems = (rows: ItemRow[]): Item[] =>
   rows
@@ -38,7 +36,7 @@ const toBranch = ({ stock, ...b }: BranchRow, sellers: SellerRow[]): Branch => (
   ...b, stock: toItems(stock), sellers: sellers.filter((x) => x.branch_id === b.id).map((x) => x.seller_name),
 });
 const toProfile = (p: ProfileRow): Profile => ({
-  id: p.id, fullName: p.full_name, phone: p.phone, role: p.role, branchId: p.branch_id,
+  id: p.id, fullName: p.full_name, phone: p.phone, role: p.role, branchId: p.branch_id, email: p.email, createdAt: p.created_at,
 });
 const recordParams = (r: NewRecord) => ({
   p_request_key: r.requestKey, p_branch_id: r.branchId, p_note: r.note,
@@ -51,6 +49,14 @@ function check<T>({ data, error }: { data: T; error: { code?: string; message: s
   console.warn(error.message);
   throw error.code === 'P0001' ? new AppError(error.message) : new Error(error.message);
 }
+
+const signUpErrors: Record<string, string> = {
+  user_already_exists: 'Энэ имэйл хаяг бүртгэлтэй байна.',
+  email_exists: 'Энэ имэйл хаяг бүртгэлтэй байна.',
+  email_address_invalid: 'Имэйл хаяг буруу байна.',
+  weak_password: 'Нууц үг хэт амархан байна. Өөр нууц үг сонгоно уу.',
+  over_request_rate_limit: 'Хэт олон удаа оролдлоо. Түр хүлээнэ үү.',
+};
 
 export function createSupabaseBackend(url: string, key: string): Backend {
   const isWeb = Platform.OS === 'web';
@@ -70,32 +76,22 @@ export function createSupabaseBackend(url: string, key: string): Backend {
       const { data } = supabase.auth.onAuthStateChange((_event, session) => cb(session?.user.id ?? null));
       return () => data.subscription.unsubscribe();
     },
-    async signInWithProvider(provider) {
-      const redirectTo = isWeb ? window.location.origin : Linking.createURL('auth-callback');
-      const { data, error } = await supabase.auth.signInWithOAuth({
-        provider,
-        options: { redirectTo, skipBrowserRedirect: !isWeb },
-      });
-      if (error) throw new AppError('Нэвтрэлт эхлүүлж чадсангүй. Дахин оролдоно уу.');
-      if (isWeb || !data.url) return;
-      const result = await WebBrowser.openAuthSessionAsync(data.url, redirectTo);
-      if (result.type !== 'success') return; // хэрэглэгч өөрөө хаасан
-      const code = new URL(result.url).searchParams.get('code');
-      if (!code) throw new AppError('Нэвтрэлт амжилтгүй боллоо. Дахин оролдоно уу.');
-      const exchanged = await supabase.auth.exchangeCodeForSession(code);
-      if (exchanged.error) throw new AppError('Нэвтрэлт амжилтгүй боллоо. Дахин оролдоно уу.');
+    async signIn(name, password) {
+      const { data: email, error: lookup } = await supabase.rpc('login_email', { p_name: name, p_password: password });
+      if (lookup) throw new Error(lookup.message);
+      if (!email) throw new AppError('Нэр эсвэл нууц үг буруу байна. 10 удаа буруу оруулбал 15 минут хүлээнэ.');
+      const { error } = await supabase.auth.signInWithPassword({ email: email as string, password });
+      if (error) throw new Error(error.message);
     },
-    async sendCode(phone) {
-      const { error } = await supabase.auth.signInWithOtp({ phone });
+    async signUp({ fullName, email, phone, password, photo }) {
+      const { data, error } = await supabase.auth.signUp({ email, password, options: { data: { full_name: fullName, phone } } });
       if (error) {
-        throw new AppError(
-          error.status === 429 ? 'Хэт олон удаа оролдлоо. Түр хүлээнэ үү.' : 'Код илгээж чадсангүй. Дахин оролдоно уу.',
-        );
+        console.warn(error.message);
+        throw new AppError(signUpErrors[error.code ?? ''] ?? 'Бүртгэл үүсгэж чадсангүй. Дахин оролдоно уу.');
       }
-    },
-    async verifyCode(phone, token) {
-      const { error } = await supabase.auth.verifyOtp({ phone, token, type: 'sms' });
-      if (error) throw new AppError('Код буруу эсвэл хугацаа нь дууссан байна.');
+      if (!data.session) throw new AppError('Имэйлээр ирсэн холбоосоор бүртгэлээ баталгаажуулна уу.');
+      // Бүртгэл аль хэдийн үүссэн тул зураг амжилтгүй болбол зогсоохгүй; «Бүртгэл» цэснээс дахин оруулж болно.
+      if (photo) await this.setPhoto(photo).catch((e) => console.warn(e));
     },
     async signOut() {
       const { error } = await supabase.auth.signOut({ scope: 'local' });
@@ -103,6 +99,14 @@ export function createSupabaseBackend(url: string, key: string): Backend {
     },
     async getProfile(userId) {
       return toProfile(check(await supabase.from('profiles').select(PROFILE).eq('id', userId).single()) as ProfileRow);
+    },
+    async getPhoto(userId) {
+      const { data, error } = await supabase.from('profile_photos').select('image').eq('user_id', userId).maybeSingle();
+      if (error) throw new Error(error.message);
+      return (data?.image as string | undefined) ?? null;
+    },
+    async setPhoto(image) {
+      check(await supabase.rpc('set_photo', { p_image: image }));
     },
     async listBranches() {
       const [rows, sellers] = await Promise.all([supabase.from('branches').select(BRANCH).order('id'), listSellers()]);
@@ -162,6 +166,9 @@ export function createSupabaseBackend(url: string, key: string): Backend {
       check(await supabase.rpc('set_staff', {
         p_user_id: s.id, p_full_name: s.fullName, p_role: s.role, p_branch_id: s.branchId,
       }));
+    },
+    async deleteStaff(id) {
+      check(await supabase.rpc('delete_staff', { p_user_id: id }));
     },
   };
 }

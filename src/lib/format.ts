@@ -29,10 +29,11 @@ export function parseQuantity(text: string, unit: Unit, length: number): number 
   return /^\d{1,6}(\.\d{1,2})?$/.test(t) ? Number(t) : null;
 }
 
-/** Монгол 8 оронтой дугаарыг +976 хэлбэрт оруулна. Буруу бол null. */
-export function toE164(text: string): string | null {
+export const cleanName = (text: string) => text.trim().replace(/\s+/g, ' ');
+/** Монгол 8 оронтой дугаар. Буруу бол null. */
+export function parsePhone(text: string): string | null {
   const digits = text.replace(/\D/g, '').replace(/^976(?=\d{8}$)/, '');
-  return /^\d{8}$/.test(digits) ? `+976${digits}` : null;
+  return /^\d{8}$/.test(digits) ? digits : null;
 }
 export const localPhone = (phone: string) => phone.replace(/^\+?976(?=\d{8}$)/, '');
 

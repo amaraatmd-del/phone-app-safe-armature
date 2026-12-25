@@ -2,13 +2,14 @@
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { PGlite } from '@electric-sql/pglite';
+import { pgcrypto } from '@electric-sql/pglite/contrib/pgcrypto';
 
-const db = new PGlite();
+const db = new PGlite({ extensions: { pgcrypto } });
 // Supabase-ийн auth орчныг дуурайна.
 await db.exec(`
   create role anon; create role authenticated;
-  create schema auth;
-  create table auth.users (id uuid primary key, phone text, raw_user_meta_data jsonb);
+  create schema auth; create schema extensions; create extension pgcrypto schema extensions;
+  create table auth.users (id uuid primary key, phone text, raw_user_meta_data jsonb, email text, encrypted_password text);
   create function auth.uid() returns uuid language sql stable as
     $$ select nullif(current_setting('request.uid', true), '')::uuid $$;
   grant usage on schema auth, public to anon, authenticated;
@@ -146,6 +147,48 @@ const tests = {
   'эрхийг нь хассан ажилтан юу ч харахгүй': async () => {
     await as(ADMIN, 'select set_staff($1,$2,$3,$4)', [A, 'Бат', 'new', null]);
     for (const t of ['stock', 'sales', 'orders']) assert.equal((await as(A, `select * from ${t}`)).length, 0);
+  },
+  'нэр, нууц үг зөв үед л имэйл буцаана, ижил нэртэй хүмүүс андуурагдахгүй': async () => {
+    const add = (n, email, pw) => db.query(
+      `insert into auth.users values ($1,null,'{"full_name":" Дорж   Сараа ","phone":"99887766","role":"admin"}',$2,extensions.crypt($3,extensions.gen_salt('bf',4)))`,
+      [`00000000-0000-0000-0000-0000000000${n}`, email, pw]);
+    await add(11, 's1@x.mn', 'password-1'); await add(12, 's2@x.mn', 'password-2');
+    const login = async (name, pw) => (await as(null, 'select login_email($1,$2) e', [name, pw], 'anon'))[0].e;
+    assert.equal(await login('дорж сараа', 'password-1'), 's1@x.mn');
+    assert.equal(await login(' Дорж  Сараа', 'password-2'), 's2@x.mn');
+    for (const [n, p] of [['Дорж Сараа', 'буруу'], ['Байхгүй Хүн', 'password-1'], ['', 'x'], [null, null], ['Bold', '']]) assert.equal(await login(n, p), null);
+    const { rows } = await db.query(`select full_name, phone, email, role from profiles where email='s1@x.mn'`);
+    assert.deepEqual(rows, [{ full_name: 'Дорж Сараа', phone: '99887766', email: 's1@x.mn', role: 'new' }]);
+  },
+  '10 удаа буруу оролдвол 15 минут түгжигдэнэ': async () => {
+    const login = async (pw) => (await as(null, 'select login_email($1,$2) e', ['Дорж Сараа', pw], 'anon'))[0].e;
+    assert.equal(await login('password-1'), 's1@x.mn');
+    for (let i = 0; i < 10; i++) assert.equal(await login('буруу'), null);
+    assert.equal(await login('password-1'), null);
+    await db.query(`update login_attempts set since = now() - interval '16 minutes'`);
+    assert.equal(await login('password-1'), 's1@x.mn');
+    await assert.rejects(as(A, 'select * from login_attempts'), /permission denied/);
+  },
+  'профайл зураг: өөрийнхөө болон админд харагдана': async () => {
+    const ok = 'data:image/jpeg;base64,AAAA';
+    await as(A, 'select set_photo($1)', [ok]);
+    for (const bad of ['https://x.mn/a.jpg', 'data:image/svg+xml;base64,AAAA', ok + 'A'.repeat(80000)]) await assert.rejects(as(A, 'select set_photo($1)', [bad]), /check/);
+    assert.equal((await as(A, 'select * from profile_photos')).length, 1);
+    assert.equal((await as(B, 'select * from profile_photos')).length, 0);
+    assert.equal((await as(ADMIN, 'select * from profile_photos')).length, 1);
+  },
+  'бүртгэлийг зөвхөн админ хасна, борлуулалтын түүх үлдэнэ': async () => {
+    const q = 'select delete_staff($1)';
+    await assert.rejects(as(B, q, [A]), /менежер/);
+    await assert.rejects(as(ADMIN, q, [ADMIN]), /Өөрийн/);
+    const before = (await db.query('select count(*)::int n from sales')).rows[0].n;
+    await as(ADMIN, q, [A]);
+    await assert.rejects(as(ADMIN, q, [A]), /олдсонгүй/);
+    assert.equal((await db.query('select * from profiles where id=$1', [A])).rows.length, 0);
+    assert.equal((await db.query('select * from profile_photos')).rows.length, 0);
+    const { rows } = await db.query('select count(*)::int n, count(user_id)::int u, min(user_name) name from sales');
+    assert.deepEqual(rows, [{ n: before, u: 0, name: 'Бат' }]);
+    assert.equal((await as(A, 'select * from stock')).length, 0);
   },
 };
 let failed = 0;

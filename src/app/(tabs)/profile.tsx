@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 
+import { Avatar, PhotoButton, forgetPhoto } from '@/components/Avatar';
 import { BrandFooter } from '@/components/brand';
 import { Button, ErrorText, colors } from '@/components/ui';
 import { backend, isDemo } from '@/lib/backend';
@@ -11,13 +12,25 @@ import { useProfile } from '@/lib/session';
 export default function ProfileScreen() {
   const profile = useProfile();
   const [error, setError] = useState('');
+  const [version, setVersion] = useState(0);
+  async function changePhoto(image: string) {
+    setError('');
+    try {
+      await backend.setPhoto(image);
+      forgetPhoto(profile.id);
+      setVersion((n) => n + 1);
+    } catch (e) { setError(errorText(e)); }
+  }
   return (
     <ScrollView contentContainerStyle={s.screen}>
       <View style={s.card}>
+        <Avatar key={version} userId={profile.id} size={84} />
         <Text style={s.name}>{profile.fullName || localPhone(profile.phone) || 'Хэрэглэгч'}</Text>
         {!!profile.fullName && !!profile.phone && <Text style={s.meta}>{localPhone(profile.phone)}</Text>}
+        {!!profile.email && <Text style={s.meta}>{profile.email}</Text>}
         <Text style={s.meta}>{roleLabel[profile.role]}{profile.branchId ? `, Салбар №${profile.branchId}` : ''}</Text>
       </View>
+      <PhotoButton title="Зураг солих" onPick={(image) => void changePhoto(image)} />
       {isDemo && (
         <>
           <Text style={s.meta}>Туршилтын горим: өгөгдөл жинхэнэ биш, зөвхөн энэ төхөөрөмж дээр хадгалагдана.</Text>

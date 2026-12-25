@@ -1,21 +1,28 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
-import { round2 } from './format';
+import { cleanName, round2 } from './format';
 import { AppError, type Backend, type Item, type NewRecord, type Order, type Profile, type Sale } from './types';
 
 /**
  * Supabase холбоогүй үед ашиглах туршилтын өгөгдөл. Зөвхөн энэ төхөөрөмж дээр хадгалагдана.
  * Дүрэм нь supabase/migrations доторх SQL функцүүдтэй ижил.
  */
-export const DEMO_CODE = '123456';
+export const DEMO_PASSWORD = '12345678';
 
-const STORAGE_KEY = 'demo-v2';
+const STORAGE_KEY = 'demo-v3';
 
-let profiles: Profile[] = [
-  { id: 'new', fullName: 'Туршилтын шинэ ажилтан', phone: '+97688001122', role: 'new', branchId: null },
-  { id: 'seller', fullName: 'Туршилтын борлуулагч', phone: '', role: 'seller', branchId: 1 },
-  { id: 'admin', fullName: 'Туршилтын менежер', phone: '', role: 'admin', branchId: null },
+type Account = Profile & { password: string; photo: string | null };
+const account = (id: string, fullName: string, role: Profile['role'], branchId: number | null): Account => ({
+  id, fullName, email: `${id}@example.com`, phone: '88001122', role, branchId, createdAt: '2026-12-25T01:00:00.000Z',
+  password: DEMO_PASSWORD, photo: null,
+});
+let profiles: Account[] = [
+  account('new', 'Туршилтын Ажилтан', 'new', null),
+  account('seller', 'Туршилтын Борлуулагч', 'seller', 1),
+  account('admin', 'Туршилтын Менежер', 'admin', null),
 ];
+const loginName = (name: string) => cleanName(name).toLowerCase();
+const publicProfile = ({ password: _password, photo: _photo, ...p }: Account): Profile => p;
 let branches = Array.from({ length: 8 }, (_, b) => ({
   id: b + 1, name: `Салбар ${b + 1}`, address: `Жишээ хаяг ${b + 1}`, phone: '', hours: '09:00-18:00',
   stock: [[6, 200], [7, 200], [8, 100], [10, 100], [12, 50]].map(([diameter, length], i): Item => ({
@@ -27,7 +34,7 @@ let orders: (Order & { branchId: number; key: string })[] = [];
 let current: string | null = null;
 let listener: ((id: string | null) => void) | null = null;
 
-export function demoSignIn(id: 'seller' | 'admin' | null) {
+export function demoSignIn(id: string | null) {
   current = id;
   void save();
   listener?.(id);
@@ -71,14 +78,21 @@ const memory: Backend = {
     void restore().then(() => listener === cb && cb(current));
     return () => { listener = null; };
   },
-  async signInWithProvider() { demoSignIn('seller'); },
-  async sendCode() {},
-  async verifyCode(_phone, code) {
-    if (code !== DEMO_CODE) throw new AppError('Код буруу эсвэл хугацаа нь дууссан байна.');
-    demoSignIn('seller');
+  async signIn(name, password) {
+    const found = profiles.find((p) => loginName(p.fullName) === loginName(name) && p.password === password);
+    if (!found) throw new AppError('Нэр эсвэл нууц үг буруу байна.');
+    demoSignIn(found.id);
+  },
+  async signUp({ fullName, email, phone, password, photo }) {
+    if (profiles.some((p) => p.email === email)) throw new AppError('Энэ имэйл хаяг бүртгэлтэй байна.');
+    const id = `u${Date.now()}`;
+    profiles = [{ ...account(id, fullName, 'new', null), email, phone, password, photo, createdAt: new Date().toISOString() }, ...profiles];
+    demoSignIn(id);
   },
   async signOut() { demoSignIn(null); },
-  async getProfile(id) { return copy(profiles.find((p) => p.id === id)!); },
+  async getProfile(id) { return publicProfile(profiles.find((p) => p.id === id)!); },
+  async getPhoto(id) { return profiles.find((p) => p.id === id)?.photo ?? null; },
+  async setPhoto(image) { me().photo = image; },
   async listBranches() { return branches.map(withSellers); },
   async getBranch(id) { return withSellers(branches[id - 1]); },
   async setBranch(info) { Object.assign(branches[info.id - 1], info); },
@@ -122,8 +136,9 @@ const memory: Backend = {
     if (!order) throw new AppError('Энэ захиалгыг цуцлах боломжгүй');
     order.status = 'cancelled';
   },
-  async listStaff() { return copy(profiles); },
+  async listStaff() { return profiles.map(publicProfile); },
   async setStaff(s) { Object.assign(profiles.find((p) => p.id === s.id)!, s); },
+  async deleteStaff(id) { profiles = profiles.filter((p) => p.id !== id); },
 };
 
 /** Өөрчлөлт бүрийн дараа хадгална. */
@@ -143,4 +158,6 @@ export const demoBackend: Backend = {
   receiveOrder: saved(memory.receiveOrder),
   cancelOrder: saved(memory.cancelOrder),
   setStaff: saved(memory.setStaff),
+  setPhoto: saved(memory.setPhoto),
+  deleteStaff: saved(memory.deleteStaff),
 };
