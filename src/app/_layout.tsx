@@ -39,6 +39,10 @@ function Navigator() {
         <Stack.Screen name="(tabs)" />
         <Stack.Screen name="branch/[id]" />
       </Stack.Protected>
+      <Stack.Protected guard={profile?.role === 'admin'}>
+        <Stack.Screen name="ranking" />
+        <Stack.Screen name="person/[id]" />
+      </Stack.Protected>
       <Stack.Protected guard={!profile}>
         <Stack.Screen name="sign-in" />
         <Stack.Screen name="sign-up" />

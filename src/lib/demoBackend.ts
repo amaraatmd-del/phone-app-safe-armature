@@ -1,7 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
-import { cleanName, round2 } from './format';
-import { AppError, type Backend, type Item, type NewRecord, type Order, type Profile, type Sale } from './types';
+import { cleanName, priceOf, round2 } from './format';
+import { AppError, type Backend, type Item, type NewRecord, type Order, type Profile, type Report, type Sale, type StaffDetails } from './types';
 
 /**
  * Supabase холбоогүй үед ашиглах туршилтын өгөгдөл. Зөвхөн энэ төхөөрөмж дээр хадгалагдана.
@@ -9,7 +9,7 @@ import { AppError, type Backend, type Item, type NewRecord, type Order, type Pro
  */
 export const DEMO_PASSWORD = '12345678';
 
-const STORAGE_KEY = 'demo-v4';
+const STORAGE_KEY = 'demo-v5';
 
 type Account = Profile & { password: string; photo: string | null };
 const account = (id: string, fullName: string, role: Profile['role'], branchId: number | null): Account => ({
@@ -25,10 +25,11 @@ const loginName = (name: string) => cleanName(name).toLowerCase();
 const publicProfile = ({ password: _password, photo: _photo, ...p }: Account): Profile => p;
 let branches = Array.from({ length: 8 }, (_, b) => ({
   id: b + 1, name: `Салбар ${b + 1}`, address: `Жишээ хаяг ${b + 1}`, phone: '', hours: '09:00-18:00', photoAt: null as string | null,
-  stock: [[6, 200], [7, 200], [8, 100], [10, 100], [12, 50]].map(([diameter, length], i): Item => ({
-    productId: i + 1, diameter, length, quantity: (((b + 1) * 7 + i * 5 + 3) % (7 + b)) * 5 * length,
+  stock: [[6, 200, 600], [7, 200, 900], [8, 100, 1300], [10, 100, 1800], [12, 50, 2300]].map(([diameter, length, price], i): Item => ({
+    productId: i + 1, diameter, length, price, quantity: (((b + 1) * 7 + i * 5 + 3) % (7 + b)) * 5 * length,
   })),
 }));
+let details: Record<string, StaffDetails> = {};
 let branchPhotos: Record<number, string> = {};
 let sales: (Sale & { branchId: number; key: string })[] = [];
 let orders: (Order & { branchId: number; key: string })[] = [];
@@ -41,12 +42,12 @@ export function demoSignIn(id: string | null) {
   listener?.(id);
 }
 
-const save = () => AsyncStorage.setItem(STORAGE_KEY, JSON.stringify({ profiles, branches, branchPhotos, sales, orders, current }));
+const save = () => AsyncStorage.setItem(STORAGE_KEY, JSON.stringify({ profiles, branches, branchPhotos, sales, orders, details, current }));
 
 async function restore() {
   try {
     const saved = await AsyncStorage.getItem(STORAGE_KEY);
-    if (saved) ({ profiles, branches, branchPhotos, sales, orders, current } = JSON.parse(saved));
+    if (saved) ({ profiles, branches, branchPhotos, sales, orders, details = {}, current } = JSON.parse(saved));
   } catch (e) {
     console.warn('Туршилтын өгөгдөл уншигдсангүй', e);
   }
@@ -54,10 +55,10 @@ async function restore() {
 
 /** Туршилтын өгөгдлийг анхны байдалд оруулна. */
 export async function demoReset() {
-  ({ profiles, branches, branchPhotos, sales, orders } = JSON.parse(initial));
+  ({ profiles, branches, branchPhotos, sales, orders, details } = JSON.parse(initial));
   demoSignIn(null);
 }
-const initial = JSON.stringify({ profiles, branches, branchPhotos, sales, orders });
+const initial = JSON.stringify({ profiles, branches, branchPhotos, sales, orders, details });
 const copy = <T,>(v: T): T => JSON.parse(JSON.stringify(v));
 const me = () => profiles.find((p) => p.id === current)!;
 const withSellers = (b: (typeof branches)[number]) =>
@@ -102,13 +103,32 @@ const memory: Backend = {
   async setStock(branchId, productId, quantity) { rowOf(branchId, productId).quantity = quantity; },
   async recordSale(r) {
     if (sales.some((s) => s.key === r.requestKey)) return;
-    const sale = { ...toRecord(r, 1001 + sales.length), status: 'done' as const };
+    const record = toRecord(r, 1001 + sales.length);
+    const sale = { ...record, status: 'done' as const, vat: r.vat, ...priceOf(record.items, r.vat) };
     const short = sale.items.find((i) => rowOf(r.branchId, i.productId).quantity < i.quantity);
     if (short) throw new AppError(`Ø${short.diameter} арматурын үлдэгдэл хүрэлцэхгүй байна`);
     addStock(r.branchId, sale.items.map((i) => ({ ...i, quantity: -i.quantity })));
     sales = [sale, ...sales];
   },
   async listSales() { return copy(sales.filter(mine)); },
+  async salesReport(period) {
+    const now = new Date();
+    const from = new Date(now.getFullYear(), period === 'year' ? 0 : now.getMonth(),
+      period === 'day' ? now.getDate() : period === 'week' ? now.getDate() - 6 : 1);
+    const report: Report = { rows: [], items: [] };
+    for (const s of sales) {
+      const at = new Date(s.createdAt);
+      if (s.status !== 'done' || at < from || !(me().role === 'admin' || s.userId === current)) continue;
+      const pad = (n: number) => String(n).padStart(2, '0');
+      const bucket = `${at.getFullYear()}-${pad(at.getMonth() + 1)}-${period === 'year' ? '01' : pad(at.getDate())}`;
+      const seller = profiles.some((p) => p.id === s.userId) ? s.userId! : `x:${s.userName}`;
+      report.rows.push({
+        bucket, seller, sellerName: s.userName, branchId: s.branchId, branchName: s.branchName, count: 1, amount: s.amount, vatAmount: s.vatAmount,
+      });
+      for (const { productId, diameter, length, quantity } of s.items) report.items.push({ bucket, seller, productId, diameter, length, quantity });
+    }
+    return report;
+  },
   async voidSale(id) {
     const sale = sales.find((s) => s.id === id && s.status === 'done');
     if (!sale) throw new AppError('Энэ борлуулалтыг буцаах боломжгүй');
@@ -141,7 +161,10 @@ const memory: Backend = {
   },
   async listStaff() { return profiles.map(publicProfile); },
   async setStaff(s) { Object.assign(profiles.find((p) => p.id === s.id)!, s); },
-  async deleteStaff(id) { profiles = profiles.filter((p) => p.id !== id); },
+  async getDetails(id) { return details[id] ? copy(details[id]) : null; },
+  async setDetails(id, d) { details[id] = d; },
+  async resetPassword(id, password) { profiles.find((p) => p.id === id)!.password = password; },
+  async deleteStaff(id) { profiles = profiles.filter((p) => p.id !== id); delete details[id]; },
 };
 
 /** Өөрчлөлт бүрийн дараа хадгална. */
@@ -163,5 +186,7 @@ export const demoBackend: Backend = {
   cancelOrder: saved(memory.cancelOrder),
   setStaff: saved(memory.setStaff),
   setPhoto: saved(memory.setPhoto),
+  setDetails: saved(memory.setDetails),
+  resetPassword: saved(memory.resetPassword),
   deleteStaff: saved(memory.deleteStaff),
 };

@@ -7,11 +7,11 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { BranchPanel } from '@/components/BranchInfo';
 import { Backdrop, BrandHeader, listFooter } from '@/components/brand';
-import { ItemLines } from '@/components/RecordCard';
+import { ItemLines, MoneyLines } from '@/components/RecordCard';
 import { Button, ErrorText, Field, ListState, RebarDot, Segments, colors } from '@/components/ui';
 import { backend } from '@/lib/backend';
 import {
-  errorText, formatMeters, formatPieces, newRequestKey, parseQuantity, totalMeters, totalPieces, unitLabel, type Unit,
+  errorText, formatMeters, formatMoney, formatPieces, newRequestKey, parseQuantity, priceOf, totalMeters, totalPieces, unitLabel, type Unit,
 } from '@/lib/format';
 import { canUseBranch, useProfile } from '@/lib/session';
 import type { Item } from '@/lib/types';
@@ -107,6 +107,7 @@ export default function BranchScreen() {
               <RebarDot diameter={item.diameter} />
               <View style={{ flex: 1 }}>
                 <Text style={s.name}>Ø{item.diameter} мм</Text>
+                <Text style={s.price}>{formatMoney(item.price)}/м</Text>
                 <Text style={s.meta}>1 боодол = {formatMeters(item.length)}</Text>
                 {item.quantity === 0 ? <Text style={[s.stock, { color: colors.danger }]}>Дууссан</Text> : (
                   <>
@@ -145,6 +146,7 @@ export default function BranchScreen() {
           <View style={s.footerIn}>
             <ErrorText>{actionError}</ErrorText>
             {!invalid && <Text style={s.meta}>Нийт {totalPieces(items)} бүтэн боодол, {formatMeters(totalMeters(items))}</Text>}
+            {!invalid && mode === 'sell' && <Text style={s.name}>{formatMoney(priceOf(items, false).amount)} <Text style={s.meta}>НӨАТ-гүй</Text></Text>}
             <Button title={mode === 'edit' ? copy.edit.submit : 'Үргэлжлүүлэх'} busy={busy} disabled={invalid}
               onPress={() => (mode === 'edit' ? void saveStock() : setDraft(items))} />
           </View>
@@ -165,6 +167,7 @@ function ConfirmForm({ mode, branchId, requestKey, items, onClose, onDone }: {
   mode: 'sell' | 'order'; branchId: number; requestKey: string; items: Item[]; onClose: () => void; onDone: () => void;
 }) {
   const [note, setNote] = useState('');
+  const [vat, setVat] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
@@ -175,7 +178,7 @@ function ConfirmForm({ mode, branchId, requestKey, items, onClose, onDone }: {
       requestKey, branchId, note: note.trim(), items: items.map((i) => ({ productId: i.productId, quantity: i.quantity })),
     };
     try {
-      await (mode === 'sell' ? backend.recordSale(record) : backend.createOrder(record));
+      await (mode === 'sell' ? backend.recordSale({ ...record, vat }) : backend.createOrder(record));
       onDone();
     } catch (e) {
       setError(errorText(e));
@@ -188,7 +191,14 @@ function ConfirmForm({ mode, branchId, requestKey, items, onClose, onDone }: {
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <ScrollView contentContainerStyle={s.form} keyboardShouldPersistTaps="handled">
           <Text style={s.formTitle}>{mode === 'sell' ? 'Борлуулалт бүртгэх' : 'Нэмэлт арматур захиалах'}</Text>
-          <View style={s.summary}><ItemLines items={items} /></View>
+          <View style={s.summary}><ItemLines items={items} money={mode === 'sell'} /></View>
+          {mode === 'sell' && (
+            <>
+              <Segments value={vat ? 'yes' : 'no'} onChange={(v) => setVat(v === 'yes')}
+                options={[{ value: 'no', label: 'НӨАТ-гүй' }, { value: 'yes', label: 'НӨАТ-тэй (+10%)' }]} />
+              <View style={s.summary}><MoneyLines vat={vat} {...priceOf(items, vat)} /></View>
+            </>
+          )}
           <Field label="Тайлбар (заавал биш)" value={note} onChangeText={setNote} maxLength={500} multiline style={{ minHeight: 88, paddingTop: 12 }} />
           <Text style={s.meta}>
             {mode === 'sell' ? 'Бүртгэмэгц салбарын үлдэгдлээс хасагдана.' : 'Менежер баталж, ачаа ирсний дараа үлдэгдэлд нэмэгдэнэ.'}
@@ -207,6 +217,7 @@ const s = StyleSheet.create({
   between: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   row: { flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.line, borderRadius: 16, padding: 12 },
   name: { fontSize: 18, fontWeight: '700', color: colors.ink },
+  price: { fontSize: 15, fontWeight: '600', color: colors.primary, fontVariant: ['tabular-nums'] },
   stock: { fontSize: 16, color: colors.ink, fontVariant: ['tabular-nums'] },
   issue: { fontSize: 13, color: colors.danger },
   meta: { fontSize: 14, lineHeight: 20, color: colors.muted, fontVariant: ['tabular-nums'] },

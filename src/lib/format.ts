@@ -8,6 +8,14 @@ export function formatNumber(n: number) {
 }
 export const formatMeters = (m: number) => `${formatNumber(m)} м`;
 
+export const formatMoney = (n: number) => `${formatNumber(n)} ₮`;
+
+/** record_sale SQL функцтэй ижил тооцоо. */
+export function priceOf(items: Item[], vat: boolean) {
+  const amount = Math.round(round2(items.reduce((n, i) => n + i.quantity * i.price, 0)));
+  return { amount, vatAmount: vat ? Math.round(amount / 10) : 0 };
+}
+
 /** Метрийг бүтэн боодол + үлдсэн метр болгоно: 250 м (100 м боодолтой) → "2 боодол + 50 м". */
 export function formatPieces(meters: number, length: number) {
   const pieces = Math.floor(round2(meters / length) + 1e-9);

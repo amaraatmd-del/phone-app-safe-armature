@@ -3,21 +3,22 @@ import { createClient } from '@supabase/supabase-js';
 import { AppState, Platform } from 'react-native';
 
 import {
-  AppError, type Backend, type Branch, type BranchInfo, type Item, type NewRecord, type Order, type OrderStatus, type Profile, type Role,
-  type Sale, type SaleStatus,
+  AppError, type Backend, type Branch, type BranchInfo, type Item, type NewRecord, type Order, type OrderStatus, type Profile, type Report, type Role,
+  type Sale, type SaleStatus, type StaffDetails,
 } from './types';
 
-type ItemRow = { quantity: number; products: { id: number; diameter_mm: number; length_m: number } };
+type ItemRow = { quantity: number; unit_price?: number; products: { id: number; diameter_mm: number; length_m: number; price_per_m: number } };
 type RecordRow = {
   id: number; user_id: string | null; user_name: string; note: string; created_at: string; branches: { name: string };
 };
-type SaleRow = RecordRow & { status: SaleStatus; sale_items: ItemRow[] };
+type SaleRow = RecordRow & { status: SaleStatus; vat: boolean; amount: number; vat_amount: number; sale_items: ItemRow[] };
 type OrderRow = RecordRow & { status: OrderStatus; admin_note: string; order_items: ItemRow[] };
 type BranchRow = BranchInfo & { photo_at: string | null; stock: ItemRow[] };
 type SellerRow = { branch_id: number; seller_name: string };
 type ProfileRow = { id: string; full_name: string; phone: string; role: Role; branch_id: number | null; email: string; created_at: string };
 
-const ITEM = '(quantity, products(id, diameter_mm, length_m))';
+const PRODUCT = 'products(id, diameter_mm, length_m, price_per_m)';
+const ITEM = `(quantity, ${PRODUCT})`;
 const RECORD = 'id, status, user_id, user_name, note, created_at, branches(name)';
 const BRANCH = `id, name, address, phone, hours, photo_at, stock${ITEM}`;
 const PROFILE = 'id, full_name, email, phone, role, branch_id, created_at';
@@ -26,7 +27,7 @@ const toItems = (rows: ItemRow[]): Item[] =>
   rows
     .map((r) => ({
       productId: r.products.id, diameter: r.products.diameter_mm,
-      length: Number(r.products.length_m), quantity: Number(r.quantity),
+      length: Number(r.products.length_m), price: Number(r.unit_price ?? r.products.price_per_m), quantity: Number(r.quantity),
     }))
     .sort((x, y) => x.diameter - y.diameter);
 const toRecord = (r: RecordRow) => ({
@@ -133,13 +134,18 @@ export function createSupabaseBackend(url: string, key: string): Backend {
       check(await supabase.rpc('set_stock', { p_branch_id: branchId, p_product_id: productId, p_quantity: quantity }));
     },
     async recordSale(sale) {
-      check(await supabase.rpc('record_sale', recordParams(sale)));
+      check(await supabase.rpc('record_sale', { ...recordParams(sale), p_vat: sale.vat }));
     },
     async listSales() {
       const rows = check(
-        await supabase.from('sales').select(`${RECORD}, sale_items${ITEM}`).order('created_at', { ascending: false }).limit(200),
+        await supabase.from('sales').select(`${RECORD}, vat, amount, vat_amount, sale_items(quantity, unit_price, ${PRODUCT})`).order('created_at', { ascending: false }).limit(200),
       ) as unknown as SaleRow[];
-      return rows.map((r): Sale => ({ ...toRecord(r), status: r.status, items: toItems(r.sale_items) }));
+      return rows.map((r): Sale => ({
+        ...toRecord(r), status: r.status, vat: r.vat, amount: Number(r.amount), vatAmount: Number(r.vat_amount), items: toItems(r.sale_items),
+      }));
+    },
+    async salesReport(period) {
+      return check(await supabase.rpc('sales_report', { p_period: period })) as Report;
     },
     async voidSale(id) {
       check(await supabase.rpc('void_sale', { p_sale_id: id }));
@@ -174,6 +180,21 @@ export function createSupabaseBackend(url: string, key: string): Backend {
       check(await supabase.rpc('set_staff', {
         p_user_id: s.id, p_full_name: s.fullName, p_role: s.role, p_branch_id: s.branchId,
       }));
+    },
+    async getDetails(userId) {
+      const { data, error } = await supabase.from('staff_details')
+        .select('birthDate:birth_date, gender, address, marital, familySize:family_size, emergency').eq('user_id', userId).maybeSingle();
+      if (error) throw new Error(error.message);
+      return data as StaffDetails | null;
+    },
+    async setDetails(userId, d) {
+      check(await supabase.rpc('set_staff_details', {
+        p_user_id: userId, p_birth_date: d.birthDate, p_gender: d.gender, p_address: d.address,
+        p_marital: d.marital, p_family_size: d.familySize, p_emergency: d.emergency,
+      }));
+    },
+    async resetPassword(userId, password) {
+      check(await supabase.rpc('reset_password', { p_user_id: userId, p_password: password }));
     },
     async deleteStaff(id) {
       check(await supabase.rpc('delete_staff', { p_user_id: id }));

@@ -10,6 +10,7 @@ await db.exec(`
   create role anon; create role authenticated;
   create schema auth; create schema extensions; create extension pgcrypto schema extensions;
   create table auth.users (id uuid primary key, phone text, raw_user_meta_data jsonb, email text, encrypted_password text);
+  create table auth.sessions (id int, user_id uuid);
   create function auth.uid() returns uuid language sql stable as
     $$ select nullif(current_setting('request.uid', true), '')::uuid $$;
   grant usage on schema auth, public to anon, authenticated;
@@ -202,6 +203,81 @@ const tests = {
     const { rows } = await db.query('select count(*)::int n, count(user_id)::int u, min(user_name) name from sales');
     assert.deepEqual(rows, [{ n: before, u: 0, name: 'Бат' }]);
     assert.equal((await as(A, 'select * from stock')).length, 0);
+  },
+  'үнэ: 1 м-ийн үнэ, НӨАТ 10%, хуучин борлуулалтын дүн үнэ солиход хөдлөхгүй': async () => {
+    const { rows } = await db.query('select diameter_mm d, price_per_m::float p from products order by d');
+    assert.deepEqual(rows.map((r) => [r.d, r.p]), [[6, 600], [7, 900], [8, 1300], [10, 1800], [12, 2300]]);
+    for (const p of [1, 3]) await as(ADMIN, 'select set_stock(2,$1,1000)', [p]);
+    const sell = async (items, vat) => {
+      const id = (await as(B, `select record_sale($1,2,$2::jsonb,'',$3) id`, [crypto.randomUUID(), JSON.stringify(items), vat]))[0].id;
+      return (await db.query('select id, vat, amount::int a, vat_amount::int v from sales where id=$1', [id])).rows[0];
+    };
+    const one = await sell([item(1, 1)], true);
+    assert.deepEqual([one.vat, one.a, one.v], [true, 600, 60]);
+    const two = await sell([item(1, 200), item(3, 5.5)], false);
+    assert.deepEqual([two.vat, two.a, two.v], [false, 127150, 0]);
+    await assert.rejects(sell([item(1, 1)], null), /НӨАТ/);
+    await db.query('update products set price_per_m = 700 where id = 1');
+    assert.equal((await db.query('select amount::int a from sales where id=$1', [one.id])).rows[0].a, 600);
+    await db.query('update products set price_per_m = 600 where id = 1');
+
+    const report = async (uid, period) => (await as(uid, 'select sales_report($1) r', [period]))[0].r;
+    const total = (r, key) => r.rows.reduce((n, x) => n + x[key], 0);
+    const three = (await as(ADMIN, `select record_sale($1,2,$2::jsonb,'',false) id`, [crypto.randomUUID(), JSON.stringify([item(1, 10)])]))[0].id;
+    // Борлуулагч зөвхөн өөрийнхөө, менежер бүгдийн дүнг харна.
+    const own = await report(B, 'day');
+    assert.deepEqual([own.rows.length, total(own, 'count'), total(own, 'amount'), total(own, 'vatAmount'), own.rows[0].sellerName], [1, 2, 127750, 60, 'Болд']);
+    assert.deepEqual(own.items.map((i) => [i.diameter, i.quantity]).sort((x, y) => x[0] - y[0]), [[6, 201], [8, 5.5]]);
+    const all = await report(ADMIN, 'day');
+    assert.equal(all.rows.filter((r) => r.branchId === 2).reduce((n, r) => n + r.amount, 0), 133750);
+    assert.ok(all.rows.some((r) => r.seller === 'x:Бат'));
+    // Хугацааны зааг: Улаанбаатарын өдрөөр.
+    const move = (d) => db.query(`update sales set created_at = ((now() at time zone 'Asia/Ulaanbaatar')::date - $2::int + time '00:30') at time zone 'Asia/Ulaanbaatar' where id=$1`, [one.id, d]);
+    const amounts = async (period) => total(await report(B, period), 'amount');
+    await move(0); assert.equal(await amounts('day'), 127750);
+    await move(1); assert.equal(await amounts('day'), 127150);
+    await move(6); assert.equal(await amounts('week'), 127750); assert.equal((await report(B, 'week')).rows.length, 2);
+    await move(7); assert.equal(await amounts('week'), 127150);
+    await move(400); assert.equal(await amounts('year'), 127150);
+    assert.match((await report(B, 'year')).rows[0].bucket, /^\d{4}-\d{2}-01$/);
+    await as(ADMIN, 'select void_sale($1)', [two.id]);
+    assert.equal(await amounts('month'), 0);
+    await as(ADMIN, 'select void_sale($1)', [three]);
+    await assert.rejects(report(B, 'x'), /Хугацаа/);
+    await assert.rejects(report(NEW, 'day'), /эрхгүй/);
+  },
+  'хувийн мэдээлэл: өөрөө болон менежер л харж, засна': async () => {
+    const other = '00000000-0000-0000-0000-000000000009';
+    await db.query(`insert into auth.users values ($1,null,'{"full_name":"Дорж Сараа"}','saraa@x.mn','')`, [other]);
+    await as(ADMIN, 'select set_staff($1,$2,$3,$4)', [other, 'Дорж Сараа', 'seller', 1]);
+    const set = (uid, id, date = '1998-05-12', gender = 'male') => as(uid, 'select set_staff_details($1,$2,$3,$4,$5,$6,$7)', [id, date, gender, ' БЗД ', 'married', 4, 'Ээж']);
+    const seen = (uid) => as(uid, 'select user_id, address from staff_details');
+    await set(B, B);
+    assert.deepEqual(await seen(B), [{ user_id: B, address: 'БЗД' }]);
+    assert.equal((await seen(other)).length, 0);
+    await assert.rejects(set(other, B), /өөрийн/);
+    await assert.rejects(set(NEW, NEW), /өөрийн/);
+    await set(ADMIN, other, null);
+    assert.equal((await seen(ADMIN)).length, 2);
+    await assert.rejects(set(B, B, '2025-01-01'), /огноо/);
+    await assert.rejects(set(B, B, '1998-05-12', 'x'), /check/);
+    await assert.rejects(as(B, `update staff_details set address='x'`), /permission denied/);
+    await assert.rejects(as(null, 'select * from staff_details', [], 'anon'), /permission denied/);
+  },
+  'нууц үгийг зөвхөн менежер шинэчилнэ, хуучин нэвтрэлт хүчингүй болно': async () => {
+    const id = '00000000-0000-0000-0000-000000000009';
+    const reset = (uid, target, pw) => as(uid, 'select reset_password($1,$2)', [target, pw]);
+    const login = async (pw) => (await as(null, 'select login_email($1,$2) e', ['Дорж Сараа', pw], 'anon'))[0].e;
+    await db.query('insert into auth.sessions values (1,$1),(2,$2)', [id, B]);
+    await assert.rejects(reset(B, id, 'shine-nuuts'), /менежер/);
+    await assert.rejects(reset(null, id, 'shine-nuuts'), /менежер/);
+    await assert.rejects(reset(ADMIN, id, '1234567'), /8-аас/);
+    await assert.rejects(reset(ADMIN, ADMIN, 'shine-nuuts'), /Өөрийн/);
+    for (let i = 0; i < 11; i++) await login('buruu-nuuts');
+    await reset(ADMIN, id, 'shine-nuuts');
+    assert.equal(await login('shine-nuuts'), 'saraa@x.mn');
+    assert.equal(await login('buruu-nuuts'), null);
+    assert.deepEqual((await db.query('select id from auth.sessions')).rows, [{ id: 2 }]);
   },
 };
 let failed = 0;

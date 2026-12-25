@@ -1,3 +1,4 @@
+import { router } from 'expo-router';
 import { useCallback, useState } from 'react';
 import { FlatList, StyleSheet, Text, View } from 'react-native';
 
@@ -103,14 +104,17 @@ function StaffCard({ person, branches, onDone }: { person: Profile; branches: Br
           <Button kind="outline" title="Болих" disabled={busy} onPress={() => setEditing(false)} />
         </>
       ) : (
-        !isMe && (
-          <>
+        <>
+          <Button kind="outline" title="Дэлгэрэнгүй мэдээлэл" onPress={() => router.push(`/person/${person.id}`)} />
+          {!isMe && (
+            <>
             <Button kind={person.role === 'new' ? 'primary' : 'outline'} title={person.role === 'new' ? 'Эрх өгөх' : 'Өөрчлөх'} onPress={start} />
             <ConfirmAction danger title="Бүртгэл хасах" confirm="Тийм, хасах"
               hint="Энэ хүн дахин нэвтэрч чадахгүй. Бүртгэсэн борлуулалт, захиалга нь түүхэнд үлдэнэ. Сэргээх боломжгүй."
               onConfirm={async () => { await backend.deleteStaff(person.id); await onDone(); }} />
-          </>
-        )
+            </>
+          )}
+        </>
       )}
     </View>
   );

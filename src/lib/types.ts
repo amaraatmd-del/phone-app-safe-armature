@@ -3,8 +3,13 @@ export type SaleStatus = 'done' | 'voided';
 export type OrderStatus = 'pending' | 'approved' | 'received' | 'rejected' | 'cancelled';
 
 export type Profile = { id: string; fullName: string; email: string; phone: string; role: Role; branchId: number | null; createdAt: string };
+/** Зөвхөн өөрт нь болон менежерт харагдах мэдээлэл. */
+export type StaffDetails = {
+  birthDate: string | null; gender: '' | 'male' | 'female'; address: string;
+  marital: '' | 'single' | 'married' | 'divorced' | 'widowed'; /** Ам бүлийн тоо */ familySize: number | null; /** Яаралтай үед холбогдох хүн */ emergency: string;
+};
 export type NewAccount = { fullName: string; email: string; phone: string; password: string; /** data:image/jpeg;base64 */ photo: string | null };
-export type Product = { productId: number; diameter: number; /** Нэг боодлын урт, м */ length: number };
+export type Product = { productId: number; diameter: number; /** Нэг боодлын урт, м */ length: number; /** 1 метрийн үнэ, ₮, НӨАТ-гүй. Борлуулалтад зарсан үеийн үнэ */ price: number };
 /** `quantity` үргэлж МЕТРЭЭР. */
 export type Item = Product & { quantity: number };
 export type BranchInfo = { id: number; name: string; address: string; phone: string; /** Цагийн хуваарь */ hours: string };
@@ -13,7 +18,14 @@ export type Branch = BranchInfo & { /** Борлуулагчдын нэр */ sel
 type RecordBase = {
   id: number; branchName: string; userId: string | null; userName: string; note: string; createdAt: string; items: Item[];
 };
-export type Sale = RecordBase & { status: SaleStatus };
+export type Sale = RecordBase & { status: SaleStatus; vat: boolean; /** НӨАТ-гүй дүн, ₮ */ amount: number; vatAmount: number };
+export type Period = 'day' | 'week' | 'month' | 'year';
+/** `bucket`: өдөр, жилийн тайланд сарын эхний өдөр (YYYY-MM-DD). `seller`: борлуулагчийн түлхүүр. */
+export type ReportRow = {
+  bucket: string; seller: string; sellerName: string; branchId: number; branchName: string; count: number; amount: number; vatAmount: number;
+};
+export type ReportItem = { bucket: string; seller: string; productId: number; diameter: number; length: number; quantity: number };
+export type Report = { rows: ReportRow[]; items: ReportItem[] };
 export type Order = RecordBase & { status: OrderStatus; adminNote: string };
 
 export type NewRecord = {
@@ -39,7 +51,9 @@ export interface Backend {
   getBranchPhoto(id: number): Promise<string | null>;
   setBranchPhoto(id: number, image: string): Promise<void>;
   setStock(branchId: number, productId: number, quantity: number): Promise<void>;
-  recordSale(sale: NewRecord): Promise<void>;
+  recordSale(sale: NewRecord & { vat: boolean }): Promise<void>;
+  /** Менежерт бүх борлуулагч, бусдад зөвхөн өөрийнх нь. */
+  salesReport(period: Period): Promise<Report>;
   /** Борлуулагчид өөрийн салбарынх, менежерт бүх салбарынх ирнэ. */
   listSales(): Promise<Sale[]>;
   voidSale(id: number): Promise<void>;
@@ -50,6 +64,10 @@ export interface Backend {
   cancelOrder(id: number): Promise<void>;
   listStaff(): Promise<Profile[]>;
   setStaff(staff: Pick<Profile, 'id' | 'fullName' | 'role' | 'branchId'>): Promise<void>;
+  getDetails(userId: string): Promise<StaffDetails | null>;
+  setDetails(userId: string, details: StaffDetails): Promise<void>;
+  /** Менежер ажилтанд шинэ нууц үг өгнө. Хуучныг нь хэн ч харж чадахгүй. */
+  resetPassword(userId: string, password: string): Promise<void>;
   /** Бүртгэлийг бүрмөсөн устгана; борлуулалтын түүх үлдэнэ. */
   deleteStaff(id: string): Promise<void>;
 }
