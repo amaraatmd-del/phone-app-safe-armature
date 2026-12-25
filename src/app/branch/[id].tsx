@@ -19,7 +19,6 @@ import { useLoad } from '@/lib/useLoad';
 
 type Mode = 'sell' | 'order' | 'edit';
 type Entry = { text: string; unit: Unit };
-const EMPTY: Entry = { text: '', unit: 'piece' };
 
 const copy: Record<Mode, { tab: string; column: string; submit: string }> = {
   sell: { tab: 'Зарсан', column: 'Зарсан хэмжээ', submit: 'Зарсан гэж бүртгэх' },
@@ -42,9 +41,11 @@ export default function BranchScreen() {
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState('');
 
-  const entryOf = (id: number) => entries[id] ?? EMPTY;
+  /** Зарахдаа метрээр, захиалах, үлдэгдэл засахдаа боодлоор эхэлнэ. */
+  const empty: Entry = { text: '', unit: mode === 'sell' ? 'meter' : 'piece' };
+  const entryOf = (id: number) => entries[id] ?? empty;
   const setEntry = (id: number, change: Partial<Entry>) => {
-    setEntries((all) => ({ ...all, [id]: { ...(all[id] ?? EMPTY), ...change } }));
+    setEntries((all) => ({ ...all, [id]: { ...(all[id] ?? empty), ...change } }));
     setRequestKey(newRequestKey());
   };
   const parse = (i: Item) => parseQuantity(entryOf(i.productId).text, entryOf(i.productId).unit, i.length);
@@ -102,6 +103,7 @@ export default function BranchScreen() {
         renderItem={({ item }) => {
           const entry = entryOf(item.productId);
           const issue = problem(item);
+          const meters = entry.text.trim() ? parse(item) : null;
           return (
             <View style={s.row}>
               <RebarDot diameter={item.diameter} />
@@ -114,6 +116,12 @@ export default function BranchScreen() {
                     <Text style={s.stock}>{formatPieces(item.quantity, item.length)}</Text>
                     <Text style={s.meta}>Нийт {formatMeters(item.quantity)}</Text>
                   </>
+                )}
+                {!!meters && (
+                  <Text style={s.entered}>
+                    {copy[mode].tab}: {formatPieces(meters, item.length)}{meters >= item.length ? ` = ${formatMeters(meters)}` : ''}
+                    {mode === 'sell' ? `, ${formatMoney(priceOf([{ ...item, quantity: meters }], false).amount)}` : ''}
+                  </Text>
                 )}
                 {issue && <Text style={s.issue}>{issue}</Text>}
               </View>
@@ -219,6 +227,7 @@ const s = StyleSheet.create({
   name: { fontSize: 18, fontWeight: '700', color: colors.ink },
   price: { fontSize: 15, fontWeight: '600', color: colors.primary, fontVariant: ['tabular-nums'] },
   stock: { fontSize: 16, color: colors.ink, fontVariant: ['tabular-nums'] },
+  entered: { fontSize: 14, lineHeight: 20, fontWeight: '600', color: colors.ok, fontVariant: ['tabular-nums'] },
   issue: { fontSize: 13, color: colors.danger },
   meta: { fontSize: 14, lineHeight: 20, color: colors.muted, fontVariant: ['tabular-nums'] },
   input: { width: 132, minHeight: 46, borderWidth: 1, borderColor: colors.fieldLine, backgroundColor: colors.field, borderRadius: 12, paddingHorizontal: 12, fontSize: 17, textAlign: 'right', color: colors.ink },
