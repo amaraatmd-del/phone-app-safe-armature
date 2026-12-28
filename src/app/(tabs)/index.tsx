@@ -7,7 +7,7 @@ import { BranchLines, BranchPhoto } from '@/components/BranchInfo';
 import { listFooter } from '@/components/brand';
 import { ErrorText, ListState, colors } from '@/components/ui';
 import { backend } from '@/lib/backend';
-import { formatMeters, formatMoney, formatNumber, totalMeters, totalPieces } from '@/lib/format';
+import { formatMeters, formatMoney, formatPieces, totalMeters } from '@/lib/format';
 import { forBranch, totalsOf } from '@/lib/report';
 import { canUseBranch, useProfile } from '@/lib/session';
 import type { Branch, Item, Report } from '@/lib/types';
@@ -49,10 +49,10 @@ function BranchCard({ branch, own, report }: { branch: Branch; own: boolean; rep
         <BranchLines branch={branch} />
         <View style={s.stock}>
           <View style={s.stockHead}>
-            <Text style={s.meta}>Тоо хэмжээ, боодол</Text>
-            <Text style={s.total}>{formatNumber(totalPieces(branch.stock))} <Text style={s.meta}>({formatMeters(totalMeters(branch.stock))})</Text></Text>
+            <Text style={s.meta}>Нийт үлдэгдэл</Text>
+            <Text style={s.total}>{formatMeters(totalMeters(branch.stock))}</Text>
           </View>
-          <View style={s.sizes}>{branch.stock.map((i) => <Size key={i.productId} item={i} />)}</View>
+          <View style={{ gap: 6 }}>{branch.stock.map((i) => <Size key={i.productId} item={i} />)}</View>
         </View>
       </Pressable>
       {report && <BranchSales branch={branch} report={report} />}
@@ -77,15 +77,13 @@ function BranchSales({ branch, report }: { branch: Branch; report: Report }) {
   );
 }
 
+/** Арматур бүрийн үлдэгдэл: метр нь үндсэн, боодол нь жижгээр. */
 function Size({ item }: { item: Item }) {
-  const pieces = totalPieces([item]);
   return (
     <View style={s.size}>
-      <Text style={s.meta}>Ø{item.diameter}</Text>
-      {/* Бүтэн боодолгүй үлдэгдлийг 0 гэж төөрөгдүүлэхгүй. */}
-      <Text style={[s.sizeValue, item.quantity === 0 && { color: colors.danger }]} numberOfLines={1} adjustsFontSizeToFit>
-        {pieces || !item.quantity ? formatNumber(pieces) : formatMeters(item.quantity)}
-      </Text>
+      <Text style={s.diameter}>Ø{item.diameter} мм</Text>
+      {item.quantity >= item.length && <Text style={s.meta}>{formatPieces(item.quantity, item.length)}</Text>}
+      <Text style={[s.sizeValue, item.quantity === 0 && { color: colors.danger }]}>{item.quantity ? formatMeters(item.quantity) : 'Дууссан'}</Text>
     </View>
   );
 }
@@ -104,7 +102,7 @@ const s = StyleSheet.create({
   total: { fontSize: 18, fontWeight: '700', color: colors.ink, fontVariant: ['tabular-nums'] },
   sales: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 14, borderRadius: 16, borderWidth: 1, borderColor: colors.primary, backgroundColor: colors.field },
   money: { fontSize: 20, fontWeight: '800', color: colors.primary, fontVariant: ['tabular-nums'] },
-  sizes: { flexDirection: 'row', gap: 6 },
-  size: { flex: 1, alignItems: 'center', gap: 2, paddingVertical: 8, paddingHorizontal: 2, borderRadius: 12, backgroundColor: colors.field },
-  sizeValue: { fontSize: 17, fontWeight: '700', color: colors.ink, fontVariant: ['tabular-nums'] },
+  size: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 38, paddingHorizontal: 12, borderRadius: 10, backgroundColor: colors.field },
+  diameter: { flex: 1, fontSize: 15, color: colors.ink },
+  sizeValue: { minWidth: 92, textAlign: 'right', fontSize: 16, fontWeight: '700', color: colors.ink, fontVariant: ['tabular-nums'] },
 });

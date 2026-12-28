@@ -3,7 +3,7 @@ import { useCallback, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { backend } from '@/lib/backend';
-import { formatDate, formatMeters, formatMoney, formatPieces } from '@/lib/format';
+import { formatDate, formatMeters, formatMoney, formatQuantity } from '@/lib/format';
 import { bucketLabel, isMonthly, periodTitle, splitBy, totalsOf } from '@/lib/report';
 import { SALES_LIMIT, type Period, type Report } from '@/lib/types';
 import { useLoad } from '@/lib/useLoad';
@@ -21,7 +21,7 @@ export function Row({ label, value, strong }: { label: string; value: string; st
 /** Диаметр бүрийн зарсан хэмжээ. */
 export function SoldItems({ report }: { report: Report }) {
   return totalsOf(report).items.map((i) => (
-    <Row key={i.productId} label={`Ø${i.diameter} мм`} value={`${formatPieces(i.quantity, i.length)} (${formatMeters(i.quantity)})`} />
+    <Row key={i.productId} label={`Ø${i.diameter} мм`} value={formatQuantity(i.quantity, i.length)} />
   ));
 }
 
@@ -72,7 +72,7 @@ function SaleTimes({ bucket, byMonth, seller, branchId, names }: Scope & { bucke
           <Row strong label={formatDate(sale.createdAt)} value={formatMoney(sale.amount + sale.vatAmount)} />
           {names && <Text style={s.meta}>{sale.userName}, {sale.branchName}</Text>}
           {sale.items.map((i) => (
-            <Row key={i.productId} label={`Ø${i.diameter} мм`} value={`${formatPieces(i.quantity, i.length)} (${formatMeters(i.quantity)})`} />
+            <Row key={i.productId} label={`Ø${i.diameter} мм`} value={formatQuantity(i.quantity, i.length)} />
           ))}
         </View>
       ))}

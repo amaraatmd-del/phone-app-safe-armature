@@ -13,8 +13,9 @@ export function ItemLines({ items, money }: { items: Item[]; /** Үнийн за
         {money && <Text style={s.meta}>{formatMoney(i.price)}/м</Text>}
       </View>
       <View style={{ alignItems: 'flex-end' }}>
-        <Text style={s.qty}>{formatPieces(i.quantity, i.length)}</Text>
-        <Text style={s.meta}>{formatMeters(i.quantity)}{money ? ` = ${formatMoney(Math.round(i.quantity * i.price))}` : ''}</Text>
+        <Text style={s.qty}>{formatMeters(i.quantity)}</Text>
+        {i.quantity >= i.length && <Text style={s.meta}>{formatPieces(i.quantity, i.length)}</Text>}
+        {money && <Text style={s.meta}>{formatMoney(Math.round(i.quantity * i.price))}</Text>}
       </View>
     </View>
   ));

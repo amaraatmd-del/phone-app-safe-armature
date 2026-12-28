@@ -38,7 +38,7 @@ export default function TabLayout() {
       screenLayout={({ options, children }) => <TabScreen title={options.title} unread={unread}>{children}</TabScreen>}
       screenOptions={{
         headerShown: false, tabBarActiveTintColor: colors.primary, tabBarInactiveTintColor: colors.muted,
-        tabBarLabelStyle: { fontSize: 11 }, sceneStyle: { backgroundColor: colors.bg },
+        tabBarLabelStyle: { fontSize: 10 }, sceneStyle: { backgroundColor: colors.bg },
         tabBarStyle: { height: 62 + insets.bottom, backgroundColor: colors.solid, borderColor: colors.line },
       }}>
       <Tabs.Screen name="index" options={{ title: 'Салбарууд', tabBarLabel: 'Салбар', tabBarIcon: icon('business-outline') }} />

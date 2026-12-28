@@ -24,6 +24,10 @@ export function formatPieces(meters: number, length: number) {
   return pieces ? `${formatNumber(pieces)} боодол + ${formatMeters(rest)}` : formatMeters(rest);
 }
 
+/** Метр нь үндсэн, боодол нь хаалтад: "800 м (4 боодол)". Боодолд хүрэхгүй бол зөвхөн метр. */
+export const formatQuantity = (meters: number, length: number) =>
+  meters >= length ? `${formatMeters(meters)} (${formatPieces(meters, length)})` : formatMeters(meters);
+
 export const totalPieces = (items: Item[]) => items.reduce((n, i) => n + Math.floor(i.quantity / i.length + 1e-9), 0);
 export const totalMeters = (items: Item[]) => round2(items.reduce((n, i) => n + i.quantity, 0));
 

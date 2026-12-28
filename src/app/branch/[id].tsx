@@ -11,7 +11,7 @@ import { ItemLines, MoneyLines } from '@/components/RecordCard';
 import { Button, ErrorText, Field, ListState, RebarDot, Segments, colors } from '@/components/ui';
 import { backend } from '@/lib/backend';
 import {
-  errorText, formatMeters, formatMoney, formatPieces, newRequestKey, parseQuantity, priceOf, totalMeters, totalPieces, unitLabel, type Unit,
+  errorText, formatMeters, formatMoney, formatPieces, formatQuantity, newRequestKey, parseQuantity, priceOf, totalMeters, totalPieces, unitLabel, type Unit,
 } from '@/lib/format';
 import { canUseBranch, useProfile } from '@/lib/session';
 import type { Item } from '@/lib/types';
@@ -19,6 +19,8 @@ import { useLoad } from '@/lib/useLoad';
 
 type Mode = 'sell' | 'order' | 'edit';
 type Entry = { text: string; unit: Unit };
+/** Бүх горимд метрээр эхэлнэ. */
+const EMPTY: Entry = { text: '', unit: 'meter' };
 
 const copy: Record<Mode, { tab: string; column: string; submit: string }> = {
   sell: { tab: 'Зарсан', column: 'Зарсан хэмжээ', submit: 'Зарсан гэж бүртгэх' },
@@ -41,11 +43,9 @@ export default function BranchScreen() {
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState('');
 
-  /** Зарахдаа метрээр, захиалах, үлдэгдэл засахдаа боодлоор эхэлнэ. */
-  const empty: Entry = { text: '', unit: mode === 'sell' ? 'meter' : 'piece' };
-  const entryOf = (id: number) => entries[id] ?? empty;
+  const entryOf = (id: number) => entries[id] ?? EMPTY;
   const setEntry = (id: number, change: Partial<Entry>) => {
-    setEntries((all) => ({ ...all, [id]: { ...(all[id] ?? empty), ...change } }));
+    setEntries((all) => ({ ...all, [id]: { ...(all[id] ?? EMPTY), ...change } }));
     setRequestKey(newRequestKey());
   };
   const parse = (i: Item) => parseQuantity(entryOf(i.productId).text, entryOf(i.productId).unit, i.length);
@@ -113,13 +113,13 @@ export default function BranchScreen() {
                 <Text style={s.meta}>1 боодол = {formatMeters(item.length)}</Text>
                 {item.quantity === 0 ? <Text style={[s.stock, { color: colors.danger }]}>Дууссан</Text> : (
                   <>
-                    <Text style={s.stock}>{formatPieces(item.quantity, item.length)}</Text>
-                    <Text style={s.meta}>Нийт {formatMeters(item.quantity)}</Text>
+                    <Text style={s.stock}>{formatMeters(item.quantity)}</Text>
+                    {item.quantity >= item.length && <Text style={s.meta}>{formatPieces(item.quantity, item.length)}</Text>}
                   </>
                 )}
                 {!!meters && (
                   <Text style={s.entered}>
-                    {copy[mode].tab}: {formatPieces(meters, item.length)}{meters >= item.length ? ` = ${formatMeters(meters)}` : ''}
+                    {copy[mode].tab}: {formatQuantity(meters, item.length)}
                     {mode === 'sell' ? `, ${formatMoney(priceOf([{ ...item, quantity: meters }], false).amount)}` : ''}
                   </Text>
                 )}
@@ -153,7 +153,7 @@ export default function BranchScreen() {
         <SafeAreaView edges={['bottom']} style={s.footer}>
           <View style={s.footerIn}>
             <ErrorText>{actionError}</ErrorText>
-            {!invalid && <Text style={s.meta}>Нийт {totalPieces(items)} бүтэн боодол, {formatMeters(totalMeters(items))}</Text>}
+            {!invalid && <Text style={s.meta}>Нийт {formatMeters(totalMeters(items))} ({totalPieces(items)} бүтэн боодол)</Text>}
             {!invalid && mode === 'sell' && <Text style={s.name}>{formatMoney(priceOf(items, false).amount)} <Text style={s.meta}>НӨАТ-гүй</Text></Text>}
             <Button title={mode === 'edit' ? copy.edit.submit : 'Үргэлжлүүлэх'} busy={busy} disabled={invalid}
               onPress={() => (mode === 'edit' ? void saveStock() : setDraft(items))} />
