@@ -11,7 +11,7 @@ import { ItemLines, MoneyLines } from '@/components/RecordCard';
 import { Button, ErrorText, Field, ListState, RebarDot, Segments, colors } from '@/components/ui';
 import { backend } from '@/lib/backend';
 import {
-  errorText, formatMeters, formatMoney, formatPieces, formatQuantity, newRequestKey, parseQuantity, priceOf, totalMeters, totalPieces, unitLabel, type Unit,
+  errorText, formatMeters, formatMoney, formatPieces, formatQuantity, newRequestKey, parseQuantity, priceOf, totalMeters, totalPieces, unitLabel, wholePieces, type Unit,
 } from '@/lib/format';
 import { canUseBranch, useProfile } from '@/lib/session';
 import type { Item } from '@/lib/types';
@@ -63,6 +63,11 @@ export default function BranchScreen() {
   const invalid = entered.some(problem);
   const items: Item[] = invalid ? [] : entered.map((i) => ({ ...i, quantity: parse(i)! }));
 
+  /** Ачаа зөвхөн бүтэн боодлоор ирдэг тул захиалгын хэмжээг дээш нь бүхэлтгэнэ. */
+  const roundUp = (list: Item[]) => {
+    for (const i of list) setEntry(i.productId, { text: String(wholePieces(i.quantity, i.length)), unit: 'meter' });
+  };
+
   const changeMode = (next: Mode) => { setMode(next); setEntries({}); setActionError(''); setRequestKey(newRequestKey()); };
 
   async function saveStock() {
@@ -105,46 +110,49 @@ export default function BranchScreen() {
           const issue = problem(item);
           const meters = entry.text.trim() ? parse(item) : null;
           return (
-            <View style={s.row}>
-              <RebarDot diameter={item.diameter} />
-              <View style={{ flex: 1 }}>
-                <Text style={s.name}>Ø{item.diameter} мм</Text>
-                <Text style={s.price}>{formatMoney(item.price)}/м</Text>
-                <Text style={s.meta}>1 боодол = {formatMeters(item.length)}</Text>
-                {item.quantity === 0 ? <Text style={[s.stock, { color: colors.danger }]}>Дууссан</Text> : (
-                  <>
-                    <Text style={s.stock}>{formatMeters(item.quantity)}</Text>
-                    {item.quantity >= item.length && <Text style={s.meta}>{formatPieces(item.quantity, item.length)}</Text>}
-                  </>
-                )}
-                {!!meters && (
-                  <Text style={s.entered}>
-                    {copy[mode].tab}: {formatQuantity(meters, item.length)}
-                    {mode === 'sell' ? `, ${formatMoney(priceOf([{ ...item, quantity: meters }], false).amount)}` : ''}
-                  </Text>
-                )}
-                {issue && <Text style={s.issue}>{issue}</Text>}
-              </View>
-              {canUse && (
-                <View style={{ gap: 6 }}>
-                  <TextInput
-                    accessibilityLabel={`Ø${item.diameter} ${copy[mode].column}`} style={[s.input, issue && { borderColor: colors.danger }]}
-                    keyboardType={entry.unit === 'piece' ? 'number-pad' : 'decimal-pad'} maxLength={9} selectTextOnFocus
-                    placeholder="0" placeholderTextColor={colors.placeholder}
-                    value={entry.text} onChangeText={(text) => setEntry(item.productId, { text })}
-                  />
-                  <View style={s.units}>
-                    {(['piece', 'meter'] as const).map((unit) => (
-                      <Pressable key={unit} accessibilityRole="button" accessibilityLabel={`Ø${item.diameter} ${unit === 'piece' ? 'боодлоор' : 'метрээр'}`}
-                        accessibilityState={{ selected: entry.unit === unit }} hitSlop={6}
-                        style={[s.unit, entry.unit === unit && { backgroundColor: colors.primary }]}
-                        onPress={() => setEntry(item.productId, { unit })}>
-                        <Text style={[s.unitText, entry.unit === unit && { color: colors.onPrimary }]}>{unitLabel[unit]}</Text>
-                      </Pressable>
-                    ))}
-                  </View>
+            <View style={s.card}>
+              <View style={s.row}>
+                <RebarDot diameter={item.diameter} />
+                <View style={{ flex: 1 }}>
+                  <Text style={s.name}>Ø{item.diameter} мм</Text>
+                  <Text style={s.price}>{formatMoney(item.price)}/м</Text>
+                  <Text style={s.meta}>1 боодол = {formatMeters(item.length)}</Text>
+                  {item.quantity === 0 ? <Text style={[s.stock, { color: colors.danger }]}>Дууссан</Text> : (
+                    <>
+                      <Text style={s.stock}>{formatMeters(item.quantity)}</Text>
+                      {item.quantity >= item.length && <Text style={s.meta}>{formatPieces(item.quantity, item.length)}</Text>}
+                    </>
+                  )}
+                  {!!meters && (
+                    <Text style={s.entered}>
+                      {copy[mode].tab}: {formatQuantity(meters, item.length)}
+                      {mode === 'sell' ? `, ${formatMoney(priceOf([{ ...item, quantity: meters }], false).amount)}` : ''}
+                    </Text>
+                  )}
+                  {issue && <Text style={s.issue}>{issue}</Text>}
                 </View>
-              )}
+                {canUse && (
+                  <View style={{ gap: 6 }}>
+                    <TextInput
+                      accessibilityLabel={`Ø${item.diameter} ${copy[mode].column}`} style={[s.input, issue && { borderColor: colors.danger }]}
+                      keyboardType={entry.unit === 'piece' ? 'number-pad' : 'decimal-pad'} maxLength={9} selectTextOnFocus
+                      placeholder="0" placeholderTextColor={colors.placeholder}
+                      value={entry.text} onChangeText={(text) => setEntry(item.productId, { text })}
+                    />
+                    <View style={s.units}>
+                      {(['piece', 'meter'] as const).map((unit) => (
+                        <Pressable key={unit} accessibilityRole="button" accessibilityLabel={`Ø${item.diameter} ${unit === 'piece' ? 'боодлоор' : 'метрээр'}`}
+                          accessibilityState={{ selected: entry.unit === unit }} hitSlop={6}
+                          style={[s.unit, entry.unit === unit && { backgroundColor: colors.primary }]}
+                          onPress={() => setEntry(item.productId, { unit })}>
+                          <Text style={[s.unitText, entry.unit === unit && { color: colors.onPrimary }]}>{unitLabel[unit]}</Text>
+                        </Pressable>
+                      ))}
+                    </View>
+                  </View>
+                )}
+              </View>
+              {mode === 'order' && !issue && !!meters && <PieceHint items={[{ ...item, quantity: meters }]} onRound={roundUp} />}
             </View>
           );
         }}
@@ -163,6 +171,7 @@ export default function BranchScreen() {
       <Modal visible={!!draft} animationType="slide" onRequestClose={() => setDraft(null)}>
         {draft && mode !== 'edit' && (
           <ConfirmForm mode={mode} branchId={branchId} requestKey={requestKey} items={draft}
+            onRound={(list) => { roundUp(list); setDraft(draft.map((i) => ({ ...i, quantity: wholePieces(i.quantity, i.length) }))); }}
             onClose={() => { setDraft(null); void reload(); }}
             onDone={() => { setDraft(null); setEntries({}); router.dismissTo(mode === 'sell' ? '/sales' : '/orders'); }} />
         )}
@@ -171,8 +180,26 @@ export default function BranchScreen() {
   );
 }
 
-function ConfirmForm({ mode, branchId, requestKey, items, onClose, onDone }: {
-  mode: 'sell' | 'order'; branchId: number; requestKey: string; items: Item[]; onClose: () => void; onDone: () => void;
+/** Бүтэн боодол биш захиалгад сануулж, нэг товчоор бүхэлтгэнэ. */
+function PieceHint({ items, onRound }: { items: Item[]; onRound: (items: Item[]) => void }) {
+  const partial = items.filter((i) => wholePieces(i.quantity, i.length) !== i.quantity);
+  if (!partial.length) return null;
+  return (
+    <View accessibilityRole="alert" style={s.hint}>
+      {partial.map((i) => (
+        <Text key={i.productId} style={s.hintText}>
+          Ø{i.diameter} мм 1 боодолдоо заавал {formatMeters(i.length)} байдаг. Захиалгаа {formatQuantity(wholePieces(i.quantity, i.length), i.length)} болгох уу?
+        </Text>
+      ))}
+      <Pressable accessibilityRole="button" style={s.hintButton} onPress={() => onRound(partial)}>
+        <Text style={s.hintButtonText}>{partial.length === 1 ? `Тийм, ${formatMeters(wholePieces(partial[0].quantity, partial[0].length))} болгох` : 'Тийм, бүтэн боодол болгох'}</Text>
+      </Pressable>
+    </View>
+  );
+}
+
+function ConfirmForm({ mode, branchId, requestKey, items, onRound, onClose, onDone }: {
+  mode: 'sell' | 'order'; branchId: number; requestKey: string; items: Item[]; onRound: (items: Item[]) => void; onClose: () => void; onDone: () => void;
 }) {
   const [note, setNote] = useState('');
   const [vat, setVat] = useState(false);
@@ -200,6 +227,7 @@ function ConfirmForm({ mode, branchId, requestKey, items, onClose, onDone }: {
         <ScrollView contentContainerStyle={s.form} keyboardShouldPersistTaps="handled">
           <Text style={s.formTitle}>{mode === 'sell' ? 'Борлуулалт бүртгэх' : 'Нэмэлт арматур захиалах'}</Text>
           <View style={s.summary}><ItemLines items={items} money={mode === 'sell'} /></View>
+          {mode === 'order' && !busy && <PieceHint items={items} onRound={onRound} />}
           {mode === 'sell' && (
             <>
               <Segments value={vat ? 'yes' : 'no'} onChange={(v) => setVat(v === 'yes')}
@@ -223,12 +251,17 @@ function ConfirmForm({ mode, branchId, requestKey, items, onClose, onDone }: {
 const s = StyleSheet.create({
   list: { padding: 16, gap: 8, flexGrow: 1, width: '100%', maxWidth: 640, alignSelf: 'center' },
   between: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  row: { flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.line, borderRadius: 16, padding: 12 },
+  card: { gap: 4, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.line, borderRadius: 16, padding: 12 },
+  row: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   name: { fontSize: 18, fontWeight: '700', color: colors.ink },
   price: { fontSize: 15, fontWeight: '600', color: colors.primary, fontVariant: ['tabular-nums'] },
   stock: { fontSize: 16, color: colors.ink, fontVariant: ['tabular-nums'] },
   entered: { fontSize: 14, lineHeight: 20, fontWeight: '600', color: colors.ok, fontVariant: ['tabular-nums'] },
   issue: { fontSize: 13, color: colors.danger },
+  hint: { gap: 8, marginTop: 6, padding: 10, borderRadius: 12, borderWidth: 1, borderColor: colors.wait, backgroundColor: 'rgba(255,199,111,0.12)' },
+  hintText: { fontSize: 14, lineHeight: 20, color: colors.wait },
+  hintButton: { minHeight: 44, paddingHorizontal: 10, borderRadius: 10, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.wait },
+  hintButtonText: { fontSize: 14, fontWeight: '700', color: colors.onPrimary, textAlign: 'center' },
   meta: { fontSize: 14, lineHeight: 20, color: colors.muted, fontVariant: ['tabular-nums'] },
   input: { width: 132, minHeight: 46, borderWidth: 1, borderColor: colors.fieldLine, backgroundColor: colors.field, borderRadius: 12, paddingHorizontal: 12, fontSize: 17, textAlign: 'right', color: colors.ink },
   units: { flexDirection: 'row', width: 132, borderRadius: 8, backgroundColor: colors.field, overflow: 'hidden' },

@@ -28,6 +28,9 @@ export function formatPieces(meters: number, length: number) {
 export const formatQuantity = (meters: number, length: number) =>
   meters >= length ? `${formatMeters(meters)} (${formatPieces(meters, length)})` : formatMeters(meters);
 
+/** Бүтэн боодол болгож дээш нь бүхэлтгэнэ: 6 мм-ийн 100 м → 200 м. Аль хэдийн бүтэн бол хэвээр. */
+export const wholePieces = (meters: number, length: number) => round2(Math.ceil(round2(meters / length) - 1e-9) * length);
+
 export const totalPieces = (items: Item[]) => items.reduce((n, i) => n + Math.floor(i.quantity / i.length + 1e-9), 0);
 export const totalMeters = (items: Item[]) => round2(items.reduce((n, i) => n + i.quantity, 0));
 
