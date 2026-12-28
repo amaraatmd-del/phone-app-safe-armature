@@ -9,22 +9,25 @@ import { ErrorText, ListState, Segments, colors } from '@/components/ui';
 import { backend } from '@/lib/backend';
 import { formatMeters, formatMoney } from '@/lib/format';
 import { forBranch, periods, splitBy, totalsOf } from '@/lib/report';
+import { canUseBranch, useProfile } from '@/lib/session';
 import type { Period } from '@/lib/types';
 import { useLoad } from '@/lib/useLoad';
 
-/** Зөвхөн менежерт: нэг салбарын борлуулалтын тайлан. */
+/** Нэг салбарын борлуулалтын тайлан. Борлуулагч зөвхөн өөрийн салбарынхыг, борлуулагчаар задлалгүй харна. */
 export default function BranchReport() {
   const params = useLocalSearchParams<{ id: string; name?: string }>();
   const branchId = Number(params.id);
+  const profile = useProfile();
+  const allowed = canUseBranch(profile, branchId);
   const insets = useSafeAreaInsets();
   const [period, setPeriod] = useState<Period>('all');
   const { data, error, refreshing, refresh, reload } = useLoad(useCallback(async () => {
-    const [report, branch] = await Promise.all([backend.salesReport(period), backend.getBranch(branchId)]);
+    const [report, branch] = await Promise.all([backend.branchReport(period), backend.getBranch(branchId)]);
     return { period, name: branch.name, report: forBranch(report, branchId) };
   }, [period, branchId]));
   // Хугацаа солиход шинэ дүн иртэл хуучныг нь харуулахгүй.
   const report = data?.period === period ? data.report : null;
-  const sellers = report ? splitBy(report, 'seller')
+  const sellers = report && profile.role === 'admin' ? splitBy(report, 'seller')
     .map((x) => ({ key: x.key, name: x.report.rows[0].sellerName, totals: totalsOf(x.report) }))
     .sort((a, b) => b.totals.total - a.totals.total) : [];
 
@@ -34,8 +37,8 @@ export default function BranchReport() {
       <BrandHeader title={`${data?.name ?? params.name ?? 'Салбар'}, тайлан`} onBack={() => (router.canGoBack() ? router.back() : router.replace('/'))} />
       <ScrollView contentContainerStyle={[s.list, { paddingBottom: 16 + insets.bottom }]}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void refresh()} />}>
-        <Segments value={period} onChange={setPeriod} options={[{ value: 'all', label: 'Бүгд' }, ...periods]} />
-        {!data ? <ListState loading={!error} error={error} empty="" onRetry={() => void reload()} /> : (
+        {allowed && <Segments value={period} onChange={setPeriod} options={[{ value: 'all', label: 'Бүгд' }, ...periods]} />}
+        {!allowed ? <Text style={s.title}>Зөвхөн өөрийн салбарын тайланг харна.</Text> : !data ? <ListState loading={!error} error={error} empty="" onRetry={() => void reload()} /> : (
           <>
             <ErrorText>{error}</ErrorText>
             <ReportTotals report={report} period={period} title="Салбарын нийт борлуулалт" byBranch={false} />

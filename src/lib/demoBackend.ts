@@ -1,7 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
 import { priceOf, round2 } from './format';
-import { AppError, type Backend, type Item, type NewRecord, type Order, type Profile, type Report, type Sale, type StaffDetails } from './types';
+import { AppError, type Backend, type Item, type NewRecord, type Order, type Period, type Profile, type Report, type Sale, type StaffDetails } from './types';
 
 /**
  * Supabase холбоогүй үед ашиглах туршилтын өгөгдөл. Зөвхөн энэ төхөөрөмж дээр хадгалагдана.
@@ -73,6 +73,27 @@ const toRecord = (r: NewRecord, id: number) => ({
   items: r.items.map((i) => ({ ...rowOf(r.branchId, i.productId), quantity: i.quantity })),
 });
 
+function reportOf(period: Period, byBranch: boolean): Report {
+  const isAdmin = me().role === 'admin';
+  const hidden = byBranch && !isAdmin;
+  const now = new Date();
+  const from = period === 'all' ? new Date(0) : new Date(now.getFullYear(), period === 'year' ? 0 : now.getMonth(),
+    period === 'day' ? now.getDate() : period === 'week' ? now.getDate() - 6 : 1);
+  const report: Report = { rows: [], items: [] };
+  for (const s of sales) {
+    const at = new Date(s.createdAt);
+    if (s.status !== 'done' || at < from || !(isAdmin || (byBranch ? mine(s) : s.userId === current))) continue;
+    const pad = (n: number) => String(n).padStart(2, '0');
+    const bucket = `${at.getFullYear()}-${pad(at.getMonth() + 1)}-${period === 'year' || period === 'all' ? '01' : pad(at.getDate())}`;
+    const seller = hidden ? '' : profiles.some((p) => p.id === s.userId) ? s.userId! : `x:${s.userName}`;
+    report.rows.push({
+      bucket, seller, sellerName: hidden ? '' : s.userName, branchId: s.branchId, branchName: s.branchName, count: 1, amount: s.amount, vatAmount: s.vatAmount,
+    });
+    for (const { productId, diameter, length, quantity } of s.items) report.items.push({ bucket, seller, branchId: s.branchId, productId, diameter, length, quantity });
+  }
+  return report;
+}
+
 const memory: Backend = {
   onUserChange(cb) {
     listener = cb;
@@ -110,24 +131,8 @@ const memory: Backend = {
     sales = [sale, ...sales];
   },
   async listSales() { return copy(sales.filter(mine)); },
-  async salesReport(period) {
-    const now = new Date();
-    const from = period === 'all' ? new Date(0) : new Date(now.getFullYear(), period === 'year' ? 0 : now.getMonth(),
-      period === 'day' ? now.getDate() : period === 'week' ? now.getDate() - 6 : 1);
-    const report: Report = { rows: [], items: [] };
-    for (const s of sales) {
-      const at = new Date(s.createdAt);
-      if (s.status !== 'done' || at < from || !(me().role === 'admin' || s.userId === current)) continue;
-      const pad = (n: number) => String(n).padStart(2, '0');
-      const bucket = `${at.getFullYear()}-${pad(at.getMonth() + 1)}-${period === 'year' || period === 'all' ? '01' : pad(at.getDate())}`;
-      const seller = profiles.some((p) => p.id === s.userId) ? s.userId! : `x:${s.userName}`;
-      report.rows.push({
-        bucket, seller, sellerName: s.userName, branchId: s.branchId, branchName: s.branchName, count: 1, amount: s.amount, vatAmount: s.vatAmount,
-      });
-      for (const { productId, diameter, length, quantity } of s.items) report.items.push({ bucket, seller, branchId: s.branchId, productId, diameter, length, quantity });
-    }
-    return report;
-  },
+  async salesReport(period) { return reportOf(period, false); },
+  async branchReport(period) { return reportOf(period, true); },
   async voidSale(id) {
     const sale = sales.find((s) => s.id === id && s.status === 'done');
     if (!sale) throw new AppError('Энэ борлуулалтыг буцаах боломжгүй');

@@ -53,6 +53,8 @@ export interface Backend {
   recordSale(sale: NewRecord & { vat: boolean }): Promise<void>;
   /** Менежерт бүх борлуулагч, бусдад зөвхөн өөрийнх нь. */
   salesReport(period: Period): Promise<Report>;
+  /** Салбарын нийт дүн: менежерт бүх салбар; борлуулагчид өөрийн салбар, борлуулагчийн нэргүйгээр. */
+  branchReport(period: Period): Promise<Report>;
   /** Борлуулагчид өөрийн салбарынх, менежерт бүх салбарынх ирнэ. */
   listSales(): Promise<Sale[]>;
   voidSale(id: number): Promise<void>;

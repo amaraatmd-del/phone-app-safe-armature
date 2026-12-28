@@ -9,21 +9,19 @@ import { ErrorText, ListState, colors } from '@/components/ui';
 import { backend } from '@/lib/backend';
 import { formatMeters, formatMoney, formatNumber, totalMeters, totalPieces } from '@/lib/format';
 import { forBranch, totalsOf } from '@/lib/report';
-import { useProfile } from '@/lib/session';
+import { canUseBranch, useProfile } from '@/lib/session';
 import type { Branch, Item, Report } from '@/lib/types';
 import { useLoad } from '@/lib/useLoad';
 
 export default function Branches() {
-  const { branchId, role } = useProfile();
-  const isAdmin = role === 'admin';
+  const profile = useProfile();
   const { data: loaded, error, refreshing, refresh, reload } = useLoad(useCallback(async () => {
-    // Салбарын борлуулалтын дүнг зөвхөн менежер харна.
-    const [branches, report] = await Promise.all([backend.listBranches(), isAdmin ? backend.salesReport('all') : null]);
+    const [branches, report] = await Promise.all([backend.listBranches(), backend.branchReport('all')]);
     return { branches, report };
-  }, [isAdmin]));
+  }, []));
   const data = loaded?.branches;
   const columns = useWindowDimensions().width >= 820 ? 2 : 1;
-  const own = (id: number) => id === branchId;
+  const own = (id: number) => id === profile.branchId;
   return (
     <FlatList
       key={columns} numColumns={columns} columnWrapperStyle={columns > 1 ? { gap: 14 } : undefined}
@@ -32,7 +30,7 @@ export default function Branches() {
       refreshing={refreshing} onRefresh={() => void refresh()} {...listFooter}
       ListHeaderComponent={data && error ? <ErrorText>{error}</ErrorText> : undefined}
       ListEmptyComponent={<ListState loading={!data} error={error} empty="Салбар бүртгээгүй байна." onRetry={() => void reload()} />}
-      renderItem={({ item }) => <BranchCard branch={item} own={own(item.id)} report={loaded?.report ? forBranch(loaded.report, item.id) : null} />}
+      renderItem={({ item }) => <BranchCard branch={item} own={own(item.id)} report={loaded && canUseBranch(profile, item.id) ? forBranch(loaded.report, item.id) : null} />}
     />
   );
 }
@@ -62,7 +60,7 @@ function BranchCard({ branch, own, report }: { branch: Branch; own: boolean; rep
   );
 }
 
-/** Менежерт: салбарын нийт борлуулалт. Дарахад дэлгэрэнгүй тайлан нээгдэнэ. */
+/** Салбарын нийт борлуулалт: менежерт бүх салбар, борлуулагчид зөвхөн өөрийнх нь. Дарахад дэлгэрэнгүй тайлан нээгдэнэ. */
 function BranchSales({ branch, report }: { branch: Branch; report: Report }) {
   const t = totalsOf(report);
   return (

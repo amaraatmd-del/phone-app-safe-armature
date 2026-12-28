@@ -238,6 +238,19 @@ const tests = {
       const of = (list, key) => list.filter((x) => x.branchId === b).reduce((n, x) => n + x[key], 0);
       assert.deepEqual([of(ever.rows, 'amount'), of(ever.items, 'quantity')], [want.a, want.q]);
     }
+    // Салбарын дүн: борлуулагч зөвхөн өөрийн салбарын нийтийг, нэргүйгээр харна.
+    const branchReport = async (uid) => (await as(uid, `select branch_report('all') r`))[0].r;
+    const mineB = (await db.query('select branch_id b from profiles where id=$1', [B])).rows[0].b;
+    const branchB = await branchReport(B), branchAll = await branchReport(ADMIN);
+    const pick = (r) => r.rows.filter((x) => x.branchId === mineB).reduce((n, x) => n + x.amount, 0);
+    assert.ok(branchB.rows.length && branchB.rows.every((x) => x.branchId === mineB && x.seller === '' && x.sellerName === ''));
+    assert.ok(branchB.items.every((x) => x.branchId === mineB && x.seller === ''));
+    assert.equal(pick(branchB), pick(branchAll));
+    assert.ok(pick(branchB) > await amounts('all'));
+    assert.deepEqual(branchAll, await report(ADMIN, 'all'));
+    await assert.rejects(branchReport(NEW), /эрхгүй/);
+    await assert.rejects(as(B, `select report_data('all', true)`), /permission denied/);
+    await assert.rejects(as(null, `select branch_report('all')`, [], 'anon'), /permission denied/);
     await as(ADMIN, 'select void_sale($1)', [two.id]);
     assert.equal(await amounts('month'), 0);
     await as(ADMIN, 'select void_sale($1)', [three]);

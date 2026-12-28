@@ -150,6 +150,9 @@ export function createSupabaseBackend(url: string, key: string): Backend {
     async salesReport(period) {
       return check(await supabase.rpc('sales_report', { p_period: period })) as Report;
     },
+    async branchReport(period) {
+      return check(await supabase.rpc('branch_report', { p_period: period })) as Report;
+    },
     async voidSale(id) {
       check(await supabase.rpc('void_sale', { p_sale_id: id }));
     },
