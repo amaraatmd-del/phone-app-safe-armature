@@ -8,6 +8,9 @@ export const periodTitle: Record<Period, string> = {
   day: 'Өнөөдөр', week: 'Сүүлийн 7 хоног', month: 'Энэ сар', year: 'Энэ жил', all: 'Бүх хугацаа',
 };
 
+/** Жил, бүх хугацааны тайлан сараар бүлэглэгдэнэ. */
+export const isMonthly = (period: Period) => period === 'year' || period === 'all';
+
 const weekdays = ['Ням', 'Даваа', 'Мягмар', 'Лхагва', 'Пүрэв', 'Баасан', 'Бямба'];
 /** '2026-12-25' → "12.25, Баасан"; жилийн тайланд "12-р сар". */
 export function bucketLabel(bucket: string, period: Period) {

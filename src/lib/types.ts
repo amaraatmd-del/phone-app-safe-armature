@@ -26,6 +26,8 @@ export type ReportRow = {
 };
 export type ReportItem = { bucket: string; seller: string; branchId: number; productId: number; diameter: number; length: number; quantity: number };
 export type Report = { rows: ReportRow[]; items: ReportItem[] };
+/** Тайлангийн нэг өдөр (эсвэл сар)-ийн борлуулалтууд. `seller`: ReportRow.seller */
+export type SaleFilter = { bucket: string; byMonth: boolean; seller?: string; branchId?: number };
 export type Order = RecordBase & { status: OrderStatus; adminNote: string };
 
 export type NewRecord = {
@@ -46,6 +48,8 @@ export type Chat = {
 export type Message = {
   id: number; senderId: string | null; senderName: string; body: string; mediaPath: string | null; mediaType: MediaType | null; createdAt: string;
 };
+
+export const SALES_LIMIT = 200;
 
 export interface Backend {
   onUserChange(cb: (userId: string | null) => void): () => void;
@@ -68,6 +72,8 @@ export interface Backend {
   branchReport(period: Period): Promise<Report>;
   /** Борлуулагчид өөрийн салбарынх, менежерт бүх салбарынх ирнэ. */
   listSales(): Promise<Sale[]>;
+  /** Буцаагаагүй борлуулалт, шинэ нь эхэндээ, ихдээ SALES_LIMIT. */
+  listSalesIn(filter: SaleFilter): Promise<Sale[]>;
   voidSale(id: number): Promise<void>;
   createOrder(order: NewRecord): Promise<void>;
   listOrders(active: boolean): Promise<Order[]>;

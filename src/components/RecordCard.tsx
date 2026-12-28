@@ -46,8 +46,8 @@ export function RecordCard({ record, children }: { record: Sale | Order; childre
         <Text style={s.title}>№{record.id}</Text>
         <StatusTag status={record.status} />
       </View>
-      <Text style={s.meta}>{record.branchName}, {formatDate(record.createdAt)}</Text>
-      <Text style={s.meta}>{record.userName}</Text>
+      <Text style={s.when}>{'amount' in record ? 'Зарсан' : 'Захиалсан'}: {formatDate(record.createdAt)}</Text>
+      <Text style={s.meta}>{record.branchName}, {record.userName}</Text>
       <View style={s.items}><ItemLines items={record.items} money={'amount' in record} /></View>
       {'amount' in record && <MoneyLines vat={record.vat} amount={record.amount} vatAmount={record.vatAmount} />}
       {!!record.note && <Text style={s.meta}>Тайлбар: {record.note}</Text>}
@@ -93,6 +93,7 @@ const s = StyleSheet.create({
   row: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   title: { fontSize: 18, fontWeight: '700', color: colors.ink },
   meta: { fontSize: 14, lineHeight: 20, color: colors.muted, fontVariant: ['tabular-nums'] },
+  when: { fontSize: 16, fontWeight: '600', color: colors.ink, fontVariant: ['tabular-nums'] },
   text: { fontSize: 16, color: colors.ink },
   qty: { fontSize: 16, fontWeight: '600', color: colors.ink, fontVariant: ['tabular-nums'] },
   sum: { fontSize: 19, fontWeight: '800', color: colors.primary, fontVariant: ['tabular-nums'] },

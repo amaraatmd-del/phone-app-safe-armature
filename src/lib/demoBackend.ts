@@ -1,6 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
 import { priceOf, round2 } from './format';
+import { isMonthly } from './report';
 import { AppError, type Backend, type Item, type Message, type NewRecord, type Order, type Period, type Profile, type Report, type Sale, type StaffDetails } from './types';
 
 /**
@@ -79,6 +80,12 @@ const toRecord = (r: NewRecord, id: number) => ({
   items: r.items.map((i) => ({ ...rowOf(r.branchId, i.productId), quantity: i.quantity })),
 });
 
+const sellerKey = (s: Sale) => (profiles.some((p) => p.id === s.userId) ? s.userId! : `x:${s.userName}`);
+function bucketOf(iso: string, byMonth: boolean) {
+  const at = new Date(iso);
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${at.getFullYear()}-${pad(at.getMonth() + 1)}-${byMonth ? '01' : pad(at.getDate())}`;
+}
 function reportOf(period: Period, byBranch: boolean): Report {
   const isAdmin = me().role === 'admin';
   const hidden = byBranch && !isAdmin;
@@ -89,9 +96,8 @@ function reportOf(period: Period, byBranch: boolean): Report {
   for (const s of sales) {
     const at = new Date(s.createdAt);
     if (s.status !== 'done' || at < from || !(isAdmin || (byBranch ? mine(s) : s.userId === current))) continue;
-    const pad = (n: number) => String(n).padStart(2, '0');
-    const bucket = `${at.getFullYear()}-${pad(at.getMonth() + 1)}-${period === 'year' || period === 'all' ? '01' : pad(at.getDate())}`;
-    const seller = hidden ? '' : profiles.some((p) => p.id === s.userId) ? s.userId! : `x:${s.userName}`;
+    const bucket = bucketOf(s.createdAt, isMonthly(period));
+    const seller = hidden ? '' : sellerKey(s);
     report.rows.push({
       bucket, seller, sellerName: hidden ? '' : s.userName, branchId: s.branchId, branchName: s.branchName, count: 1, amount: s.amount, vatAmount: s.vatAmount,
     });
@@ -137,6 +143,10 @@ const memory: Backend = {
     sales = [sale, ...sales];
   },
   async listSales() { return copy(sales.filter(mine)); },
+  async listSalesIn({ bucket, byMonth, seller, branchId }) {
+    return copy(sales.filter((s) => mine(s) && s.status === 'done' && bucketOf(s.createdAt, byMonth) === bucket
+      && (!branchId || s.branchId === branchId) && (!seller || sellerKey(s) === seller)));
+  },
   async salesReport(period) { return reportOf(period, false); },
   async branchReport(period) { return reportOf(period, true); },
   async voidSale(id) {

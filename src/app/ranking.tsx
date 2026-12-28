@@ -63,7 +63,7 @@ export default function Ranking() {
               {open === p.key && p.totals.count > 0 && (
                 <View style={{ gap: 12 }}>
                   <View style={{ gap: 4 }}><SoldItems report={p.report} /></View>
-                  <ReportDays report={p.report} period={period} />
+                  <ReportDays report={p.report} period={period} seller={p.key} />
                 </View>
               )}
             </View>

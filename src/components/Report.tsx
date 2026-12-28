@@ -1,11 +1,13 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { useState } from 'react';
+import { useCallback, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
-import { formatMeters, formatMoney, formatPieces } from '@/lib/format';
-import { bucketLabel, periodTitle, splitBy, totalsOf } from '@/lib/report';
-import type { Period, Report } from '@/lib/types';
-import { colors } from './ui';
+import { backend } from '@/lib/backend';
+import { formatDate, formatMeters, formatMoney, formatPieces } from '@/lib/format';
+import { bucketLabel, isMonthly, periodTitle, splitBy, totalsOf } from '@/lib/report';
+import { SALES_LIMIT, type Period, type Report } from '@/lib/types';
+import { useLoad } from '@/lib/useLoad';
+import { ErrorText, colors } from './ui';
 
 export function Row({ label, value, strong }: { label: string; value: string; strong?: boolean }) {
   return (
@@ -55,14 +57,38 @@ export function ReportTotals({ report, period, title, byBranch }: { report: Repo
   );
 }
 
-/** Өдөр өдрөөр (жилийн тайланд сар сараар). Мөр дээр дарвал арматурын задаргаа нээгдэнэ. */
-export function ReportDays({ report, period }: { report: Report; period: Period }) {
+type Scope = { /** ReportRow.seller */ seller?: string; branchId?: number; /** Хэн зарсныг харуулах */ names?: boolean };
+
+/** Нэг өдрийн (эсвэл сарын) борлуулалт бүр: он сар өдөр цаг минут, арматур, дүн. */
+function SaleTimes({ bucket, byMonth, seller, branchId, names }: Scope & { bucket: string; byMonth: boolean }) {
+  const { data, error } = useLoad(useCallback(() => backend.listSalesIn({ bucket, byMonth, seller, branchId }), [bucket, byMonth, seller, branchId]));
+  return (
+    <View style={s.sales}>
+      <Text style={s.strong}>Борлуулалт бүр</Text>
+      <ErrorText>{error}</ErrorText>
+      {!data && !error && <Text style={s.meta}>Ачаалж байна…</Text>}
+      {data?.map((sale) => (
+        <View key={sale.id} style={s.sale}>
+          <Row strong label={formatDate(sale.createdAt)} value={formatMoney(sale.amount + sale.vatAmount)} />
+          {names && <Text style={s.meta}>{sale.userName}, {sale.branchName}</Text>}
+          {sale.items.map((i) => (
+            <Row key={i.productId} label={`Ø${i.diameter} мм`} value={`${formatPieces(i.quantity, i.length)} (${formatMeters(i.quantity)})`} />
+          ))}
+        </View>
+      ))}
+      {data?.length === SALES_LIMIT && <Text style={s.meta}>Сүүлийн {SALES_LIMIT} борлуулалтыг харуулав. Бусдыг нь өдрөөр сонгож үзнэ үү.</Text>}
+    </View>
+  );
+}
+
+/** Өдөр өдрөөр (жилийн тайланд сар сараар). Мөр дээр дарвал арматурын задаргаа, борлуулалт бүрийн цаг нээгдэнэ. */
+export function ReportDays({ report, period, ...scope }: Scope & { report: Report; period: Period }) {
   const [open, setOpen] = useState<string | null>(null);
   const days = splitBy(report, 'bucket').sort((a, b) => b.key.localeCompare(a.key));
   if (!days.length) return <Text style={[s.meta, { textAlign: 'center', padding: 16 }]}>Энэ хугацаанд борлуулалт алга.</Text>;
   return (
     <View style={s.card}>
-      <Text style={s.strong}>{period === 'year' || period === 'all' ? 'Сар сараар' : 'Өдөр өдрөөр'}</Text>
+      <Text style={s.strong}>{isMonthly(period) ? 'Сар сараар' : 'Өдөр өдрөөр'}</Text>
       {days.map(({ key, report: day }) => {
         const t = totalsOf(day);
         return (
@@ -75,7 +101,7 @@ export function ReportDays({ report, period }: { report: Report; period: Period 
               <Text style={s.money}>{formatMoney(t.total)}</Text>
               <Ionicons name={open === key ? 'chevron-up' : 'chevron-down'} size={18} color={colors.muted} />
             </Pressable>
-            {open === key && <SoldItems report={day} />}
+            {open === key && <><SoldItems report={day} /><SaleTimes bucket={key} byMonth={isMonthly(period)} {...scope} /></>}
           </View>
         );
       })}
@@ -91,6 +117,8 @@ const s = StyleSheet.create({
   strong: { fontSize: 15, lineHeight: 21, fontWeight: '600', color: colors.ink, fontVariant: ['tabular-nums'] },
   money: { fontSize: 16, fontWeight: '700', color: colors.primary, fontVariant: ['tabular-nums'] },
   section: { gap: 4, marginTop: 6, paddingTop: 12, borderTopWidth: 1, borderColor: colors.line },
+  sales: { gap: 8, marginVertical: 8, padding: 12, borderRadius: 14, backgroundColor: colors.field },
+  sale: { gap: 2, paddingTop: 8, borderTopWidth: 1, borderColor: colors.line },
   day: { gap: 4, paddingVertical: 4, borderTopWidth: 1, borderColor: colors.line },
   dayHead: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 48 },
 });

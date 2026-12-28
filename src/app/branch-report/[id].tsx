@@ -48,7 +48,7 @@ export default function BranchReport() {
                 {sellers.map((x) => <Row key={x.key} label={`${x.name}, ${formatMeters(x.totals.meters)}`} value={formatMoney(x.totals.total)} />)}
               </View>
             )}
-            {report && <ReportDays key={period} report={report} period={period} />}
+            {report && <ReportDays key={period} report={report} period={period} branchId={branchId} names={profile.role === 'admin'} />}
           </>
         )}
         <View style={{ marginTop: 'auto' }}><BrandFooter /></View>

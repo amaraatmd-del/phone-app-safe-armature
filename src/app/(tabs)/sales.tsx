@@ -13,19 +13,20 @@ import type { Period } from '@/lib/types';
 import { useLoad } from '@/lib/useLoad';
 
 export default function Sales() {
-  const isAdmin = useProfile().role === 'admin';
+  const profile = useProfile();
+  const isAdmin = profile.role === 'admin';
   const [view, setView] = useState<'list' | 'report'>(isAdmin ? 'report' : 'list');
   return (
     <View style={{ flex: 1 }}>
       <View style={s.top}>
         <Segments value={view} onChange={setView} options={[{ value: 'report', label: 'Тайлан' }, { value: 'list', label: 'Бүртгэл' }]} />
       </View>
-      {view === 'report' ? <SalesReport isAdmin={isAdmin} /> : <SalesList isAdmin={isAdmin} />}
+      {view === 'report' ? <SalesReport isAdmin={isAdmin} userId={profile.id} /> : <SalesList isAdmin={isAdmin} />}
     </View>
   );
 }
 
-function SalesReport({ isAdmin }: { isAdmin: boolean }) {
+function SalesReport({ isAdmin, userId }: { isAdmin: boolean; userId: string }) {
   const [period, setPeriod] = useState<Period>('day');
   const { data, error, refreshing, refresh, reload } = useLoad(
     useCallback(async () => ({ period, report: await backend.salesReport(period) }), [period]),
@@ -40,7 +41,7 @@ function SalesReport({ isAdmin }: { isAdmin: boolean }) {
           <ErrorText>{error}</ErrorText>
           <ReportTotals report={report} period={period} title={isAdmin ? 'Нийт борлуулалт' : 'Миний борлуулалт'} byBranch={isAdmin} />
           {isAdmin && <Button title="Хэн илүү зарж байна?" onPress={() => router.push('/ranking')} />}
-          {report && <ReportDays key={period} report={report} period={period} />}
+          {report && <ReportDays key={period} report={report} period={period} seller={isAdmin ? undefined : userId} names={isAdmin} />}
         </>
       )}
       <View style={{ marginTop: 'auto' }}><BrandFooter /></View>

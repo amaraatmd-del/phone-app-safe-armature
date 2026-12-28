@@ -4,7 +4,7 @@ import { AppState, Platform } from 'react-native';
 
 import { readFile } from './readFile';
 import {
-  AppError, type Backend, type Branch, type BranchInfo, type Chat, type Item, type MediaType, type Message, type NewRecord, type Order, type OrderStatus, type Profile, type Report, type Role,
+  AppError, SALES_LIMIT, type Backend, type Branch, type BranchInfo, type Chat, type Item, type MediaType, type Message, type NewRecord, type Order, type OrderStatus, type Profile, type Report, type Role,
   type Sale, type SaleStatus, type StaffDetails,
 } from './types';
 
@@ -46,6 +46,9 @@ const toBranch = ({ stock, photo_at, ...b }: BranchRow, sellers: SellerRow[]): B
 const toProfile = (p: ProfileRow): Profile => ({
   id: p.id, fullName: p.full_name, phone: p.phone, role: p.role, branchId: p.branch_id, email: p.email, createdAt: p.created_at,
 });
+const toSales = (result: Parameters<typeof check>[0]) => (check(result) as unknown as SaleRow[]).map((r): Sale => ({
+  ...toRecord(r), status: r.status, vat: r.vat, amount: Number(r.amount), vatAmount: Number(r.vat_amount), items: toItems(r.sale_items),
+}));
 const recordParams = (r: NewRecord) => ({
   p_request_key: r.requestKey, p_branch_id: r.branchId, p_note: r.note,
   p_items: r.items.map((i) => ({ product_id: i.productId, quantity: i.quantity })),
@@ -85,6 +88,7 @@ export function createSupabaseBackend(url: string, key: string): Backend {
   const URL_SECONDS = 3600;
   /** Мессежийн жагсаалт байнга шинэчлэгдэхэд холбоос солигдож зураг дахин татагдахаас сэргийлнэ. */
   const urls = new Map<string, { url: string; until: number }>();
+  const selectSales = () => supabase.from('sales').select(`${RECORD}, vat, amount, vat_amount, sale_items(quantity, unit_price, ${PRODUCT})`);
   const listSellers = async () => check(await supabase.rpc('branch_sellers')) as SellerRow[];
 
   return {
@@ -151,12 +155,17 @@ export function createSupabaseBackend(url: string, key: string): Backend {
       check(await supabase.rpc('record_sale', { ...recordParams(sale), p_vat: sale.vat }));
     },
     async listSales() {
-      const rows = check(
-        await supabase.from('sales').select(`${RECORD}, vat, amount, vat_amount, sale_items(quantity, unit_price, ${PRODUCT})`).order('created_at', { ascending: false }).limit(200),
-      ) as unknown as SaleRow[];
-      return rows.map((r): Sale => ({
-        ...toRecord(r), status: r.status, vat: r.vat, amount: Number(r.amount), vatAmount: Number(r.vat_amount), items: toItems(r.sale_items),
-      }));
+      return toSales(await selectSales().order('created_at', { ascending: false }).limit(SALES_LIMIT));
+    },
+    async listSalesIn({ bucket, byMonth, seller, branchId }) {
+      const [year, month, day] = bucket.split('-').map(Number);
+      // Тайлан өдрийг Улаанбаатарын цагаар (UTC+8) тооцдог.
+      const at = (m: number, d: number) => new Date(Date.UTC(year, m - 1, d, -8)).toISOString();
+      let query = selectSales().eq('status', 'done').gte('created_at', at(month, day)).lt('created_at', byMonth ? at(month + 1, 1) : at(month, day + 1));
+      if (branchId) query = query.eq('branch_id', branchId);
+      if (seller?.startsWith('x:')) query = query.is('user_id', null).eq('user_name', seller.slice(2));
+      else if (seller) query = query.eq('user_id', seller);
+      return toSales(await query.order('created_at', { ascending: false }).limit(SALES_LIMIT));
     },
     async salesReport(period) {
       return check(await supabase.rpc('sales_report', { p_period: period })) as Report;
