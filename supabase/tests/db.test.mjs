@@ -141,7 +141,7 @@ const tests = {
     assert.equal(await status(id, 'sales'), 'voided');
   },
   'захиалга: батлахад биш, хүлээн авахад үлдэгдэл нэг удаа нэмэгдэнэ': async () => {
-    const id = await order(A, [item(2, 36)]);
+    const id = await order(A, [item(2, 200)]);
     assert.equal((await as(B, 'select * from orders')).length, 0);
     await assert.rejects(as(A, 'select receive_order($1)', [id]), /боломжгүй/);
     await assert.rejects(as(A, 'select decide_order($1,true)', [id]), /менежер/);
@@ -149,19 +149,31 @@ const tests = {
     assert.equal(await qty(2), 0);
     await assert.rejects(as(B, 'select receive_order($1)', [id]), /боломжгүй/);
     await as(A, 'select receive_order($1)', [id]);
-    assert.equal(await qty(2), 36);
+    assert.equal(await qty(2), 200);
     await assert.rejects(as(A, 'select receive_order($1)', [id]), /боломжгүй/);
-    assert.equal(await qty(2), 36);
+    assert.equal(await qty(2), 200);
+  },
+  'захиалга зөвхөн бүтэн боодлоор: 6, 7 мм 200, 8, 10 мм 100, 12 мм 50 м': async () => {
+    const count = async () => Number((await db.query('select count(*) n from orders')).rows[0].n);
+    const before = await count();
+    for (const [p, bad, len] of [[1, 100, 200], [2, 250, 200], [3, 30, 100], [4, 150.5, 100], [5, 20, 50]]) {
+      await assert.rejects(order(A, [item(p, bad)]), new RegExp(`бүтэн боодлоор захиална: 1 боодол = ${len} м`));
+      await assert.rejects(order(ADMIN, [item(p, len), item(p === 5 ? 1 : 5, p === 5 ? 100 : 20)]), /бүтэн боодлоор/);
+    }
+    assert.equal(await count(), before);
+    const id = await order(A, [item(1, 400), item(3, 100), item(5, 150)]);
+    await as(A, 'select cancel_order($1)', [id]);
+    await db.query('delete from order_items where order_id=$1', [id]); await db.query('delete from orders where id=$1', [id]);
   },
   'татгалзсан, цуцалсан захиалгыг хүлээн авахгүй': async () => {
-    const r = await order(A, [item(2, 1)]);
+    const r = await order(A, [item(2, 200)]);
     await as(ADMIN, `select decide_order($1,false,'байхгүй')`, [r]);
-    const c = await order(A, [item(2, 1)]);
+    const c = await order(A, [item(2, 200)]);
     await assert.rejects(as(B, 'select cancel_order($1)', [c]), /боломжгүй/);
     await as(A, 'select cancel_order($1)', [c]);
     await assert.rejects(as(ADMIN, 'select decide_order($1,true)', [c]), /шийдэгдсэн/);
     for (const id of [r, c]) await assert.rejects(as(A, 'select receive_order($1)', [id]), /боломжгүй/);
-    assert.equal(await qty(2), 36);
+    assert.equal(await qty(2), 200);
   },
   'эрхийг нь хассан ажилтан юу ч харахгүй': async () => {
     await as(ADMIN, 'select set_staff($1,$2,$3,$4)', [A, 'Бат', 'new', null]);

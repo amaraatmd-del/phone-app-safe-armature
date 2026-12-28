@@ -1,6 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
-import { priceOf, round2 } from './format';
+import { priceOf, round2, wholePieces } from './format';
 import { isMonthly } from './report';
 import { AppError, type Backend, type Item, type Message, type NewRecord, type Order, type Period, type Profile, type Report, type Sale, type StaffDetails } from './types';
 
@@ -157,7 +157,10 @@ const memory: Backend = {
   },
   async createOrder(r) {
     if (orders.some((o) => o.key === r.requestKey)) return;
-    orders = [{ ...toRecord(r, 1001 + orders.length), status: 'pending', adminNote: '' }, ...orders];
+    const record = toRecord(r, 1001 + orders.length);
+    const part = record.items.find((i) => wholePieces(i.quantity, i.length) !== i.quantity);
+    if (part) throw new AppError(`Ø${part.diameter} арматурыг зөвхөн бүтэн боодлоор захиална: 1 боодол = ${part.length} м`);
+    orders = [{ ...record, status: 'pending', adminNote: '' }, ...orders];
   },
   async listOrders(active) {
     return copy(orders.filter((o) => mine(o) && ['pending', 'approved'].includes(o.status) === active));

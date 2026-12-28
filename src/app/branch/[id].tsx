@@ -63,10 +63,8 @@ export default function BranchScreen() {
   const invalid = entered.some(problem);
   const items: Item[] = invalid ? [] : entered.map((i) => ({ ...i, quantity: parse(i)! }));
 
-  /** Ачаа зөвхөн бүтэн боодлоор ирдэг тул захиалгын хэмжээг дээш нь бүхэлтгэнэ. */
-  const roundUp = (list: Item[]) => {
-    for (const i of list) setEntry(i.productId, { text: String(wholePieces(i.quantity, i.length)), unit: 'meter' });
-  };
+  /** Ачаа зөвхөн бүтэн боодлоор ирдэг тул үүнийг засахаас нааш захиалга илгээхгүй (create_order ч мөн шалгана). */
+  const partial = mode === 'order' ? items.filter((i) => wholePieces(i.quantity, i.length) !== i.quantity) : [];
 
   const changeMode = (next: Mode) => { setMode(next); setEntries({}); setActionError(''); setRequestKey(newRequestKey()); };
 
@@ -152,7 +150,7 @@ export default function BranchScreen() {
                   </View>
                 )}
               </View>
-              {mode === 'order' && !issue && !!meters && <PieceHint items={[{ ...item, quantity: meters }]} onRound={roundUp} />}
+              {mode === 'order' && !issue && !!meters && <PieceHint item={{ ...item, quantity: meters }} onRound={(text) => setEntry(item.productId, { text, unit: 'meter' })} />}
             </View>
           );
         }}
@@ -163,7 +161,8 @@ export default function BranchScreen() {
             <ErrorText>{actionError}</ErrorText>
             {!invalid && <Text style={s.meta}>Нийт {formatMeters(totalMeters(items))} ({totalPieces(items)} бүтэн боодол)</Text>}
             {!invalid && mode === 'sell' && <Text style={s.name}>{formatMoney(priceOf(items, false).amount)} <Text style={s.meta}>НӨАТ-гүй</Text></Text>}
-            <Button title={mode === 'edit' ? copy.edit.submit : 'Үргэлжлүүлэх'} busy={busy} disabled={invalid}
+            {partial.length > 0 && <Text style={s.hintText}>Бүтэн боодол биш байна: {partial.map((i) => `Ø${i.diameter}`).join(', ')}. Засаж байж илгээнэ.</Text>}
+            <Button title={mode === 'edit' ? copy.edit.submit : 'Үргэлжлүүлэх'} busy={busy} disabled={invalid || partial.length > 0}
               onPress={() => (mode === 'edit' ? void saveStock() : setDraft(items))} />
           </View>
         </SafeAreaView>
@@ -171,7 +170,6 @@ export default function BranchScreen() {
       <Modal visible={!!draft} animationType="slide" onRequestClose={() => setDraft(null)}>
         {draft && mode !== 'edit' && (
           <ConfirmForm mode={mode} branchId={branchId} requestKey={requestKey} items={draft}
-            onRound={(list) => { roundUp(list); setDraft(draft.map((i) => ({ ...i, quantity: wholePieces(i.quantity, i.length) }))); }}
             onClose={() => { setDraft(null); void reload(); }}
             onDone={() => { setDraft(null); setEntries({}); router.dismissTo(mode === 'sell' ? '/sales' : '/orders'); }} />
         )}
@@ -180,26 +178,24 @@ export default function BranchScreen() {
   );
 }
 
-/** Бүтэн боодол биш захиалгад сануулж, нэг товчоор бүхэлтгэнэ. */
-function PieceHint({ items, onRound }: { items: Item[]; onRound: (items: Item[]) => void }) {
-  const partial = items.filter((i) => wholePieces(i.quantity, i.length) !== i.quantity);
-  if (!partial.length) return null;
+/** Бүтэн боодол биш захиалгыг нэг товчоор дээш нь бүхэлтгэнэ. */
+function PieceHint({ item, onRound }: { item: Item; onRound: (text: string) => void }) {
+  const whole = wholePieces(item.quantity, item.length);
+  if (whole === item.quantity) return null;
   return (
     <View accessibilityRole="alert" style={s.hint}>
-      {partial.map((i) => (
-        <Text key={i.productId} style={s.hintText}>
-          Ø{i.diameter} мм 1 боодолдоо заавал {formatMeters(i.length)} байдаг. Захиалгаа {formatQuantity(wholePieces(i.quantity, i.length), i.length)} болгох уу?
-        </Text>
-      ))}
-      <Pressable accessibilityRole="button" style={s.hintButton} onPress={() => onRound(partial)}>
-        <Text style={s.hintButtonText}>{partial.length === 1 ? `Тийм, ${formatMeters(wholePieces(partial[0].quantity, partial[0].length))} болгох` : 'Тийм, бүтэн боодол болгох'}</Text>
+      <Text style={s.hintText}>
+        Ø{item.diameter} мм 1 боодолдоо заавал {formatMeters(item.length)} байдаг. Захиалгаа {formatQuantity(whole, item.length)} болгоно уу.
+      </Text>
+      <Pressable accessibilityRole="button" style={s.hintButton} onPress={() => onRound(String(whole))}>
+        <Text style={s.hintButtonText}>{formatMeters(whole)} болгох</Text>
       </Pressable>
     </View>
   );
 }
 
-function ConfirmForm({ mode, branchId, requestKey, items, onRound, onClose, onDone }: {
-  mode: 'sell' | 'order'; branchId: number; requestKey: string; items: Item[]; onRound: (items: Item[]) => void; onClose: () => void; onDone: () => void;
+function ConfirmForm({ mode, branchId, requestKey, items, onClose, onDone }: {
+  mode: 'sell' | 'order'; branchId: number; requestKey: string; items: Item[]; onClose: () => void; onDone: () => void;
 }) {
   const [note, setNote] = useState('');
   const [vat, setVat] = useState(false);
@@ -227,7 +223,6 @@ function ConfirmForm({ mode, branchId, requestKey, items, onRound, onClose, onDo
         <ScrollView contentContainerStyle={s.form} keyboardShouldPersistTaps="handled">
           <Text style={s.formTitle}>{mode === 'sell' ? 'Борлуулалт бүртгэх' : 'Нэмэлт арматур захиалах'}</Text>
           <View style={s.summary}><ItemLines items={items} money={mode === 'sell'} /></View>
-          {mode === 'order' && !busy && <PieceHint items={items} onRound={onRound} />}
           {mode === 'sell' && (
             <>
               <Segments value={vat ? 'yes' : 'no'} onChange={(v) => setVat(v === 'yes')}
