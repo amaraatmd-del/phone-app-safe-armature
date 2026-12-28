@@ -32,7 +32,7 @@ function Navigator() {
     );
   }
   if (userId === undefined || (userId && !profile)) return <Loading />;
-  if (profile?.role === 'new') return <Waiting name={profile.fullName} onRetry={retry} />;
+  if (profile?.role === 'new') return <Waiting email={profile.email} onRetry={retry} />;
   return (
     <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.bg } }}>
       <Stack.Protected guard={!!profile}>
@@ -52,7 +52,7 @@ function Navigator() {
 }
 
 /** Нэвтэрсэн боловч менежер салбарт нь бүртгээгүй ажилтан. */
-function Waiting({ name, onRetry }: { name: string; onRetry: () => void }) {
+function Waiting({ email, onRetry }: { email: string; onRetry: () => void }) {
   return (
     <View style={{ flex: 1 }}>
       <Backdrop />
@@ -60,7 +60,7 @@ function Waiting({ name, onRetry }: { name: string; onRetry: () => void }) {
       <View style={s.waiting}>
         <Text style={s.title}>Менежерийн зөвшөөрөл хүлээж байна</Text>
         <Text style={s.text}>Менежер таныг салбарт тань бүртгэсний дараа апп нээгдэнэ. Менежертээ хэлээрэй.</Text>
-        <Text style={s.text}>Дараа нэвтрэх нэр: <Text style={{ color: colors.ink, fontWeight: '700' }}>{name}</Text></Text>
+        <Text style={s.text}>Дараа нэвтрэх имэйл: <Text style={{ color: colors.ink, fontWeight: '700' }}>{email}</Text></Text>
         <Button title="Дахин шалгах" onPress={onRetry} />
         <Button kind="outline" title="Гарах" onPress={() => void backend.signOut()} />
       </View>

@@ -162,26 +162,14 @@ const tests = {
     await as(ADMIN, 'select set_staff($1,$2,$3,$4)', [A, 'Бат', 'new', null]);
     for (const t of ['stock', 'sales', 'orders']) assert.equal((await as(A, `select * from ${t}`)).length, 0);
   },
-  'нэр, нууц үг зөв үед л имэйл буцаана, ижил нэртэй хүмүүс андуурагдахгүй': async () => {
+  'бүртгүүлэхэд нэр цэгцлэгдэж, имэйл хадгалагдаж, эрхгүй эхэлнэ; нэрээр нэвтрэх функц байхгүй': async () => {
     const add = (n, email, pw) => db.query(
       `insert into auth.users values ($1,null,'{"full_name":" Дорж   Сараа ","phone":"99887766","role":"admin"}',$2,extensions.crypt($3,extensions.gen_salt('bf',4)))`,
       [`00000000-0000-0000-0000-0000000000${n}`, email, pw]);
     await add(11, 's1@x.mn', 'password-1'); await add(12, 's2@x.mn', 'password-2');
-    const login = async (name, pw) => (await as(null, 'select login_email($1,$2) e', [name, pw], 'anon'))[0].e;
-    assert.equal(await login('дорж сараа', 'password-1'), 's1@x.mn');
-    assert.equal(await login(' Дорж  Сараа', 'password-2'), 's2@x.mn');
-    for (const [n, p] of [['Дорж Сараа', 'буруу'], ['Байхгүй Хүн', 'password-1'], ['', 'x'], [null, null], ['Bold', '']]) assert.equal(await login(n, p), null);
     const { rows } = await db.query(`select full_name, phone, email, role from profiles where email='s1@x.mn'`);
     assert.deepEqual(rows, [{ full_name: 'Дорж Сараа', phone: '99887766', email: 's1@x.mn', role: 'new' }]);
-  },
-  '10 удаа буруу оролдвол 15 минут түгжигдэнэ': async () => {
-    const login = async (pw) => (await as(null, 'select login_email($1,$2) e', ['Дорж Сараа', pw], 'anon'))[0].e;
-    assert.equal(await login('password-1'), 's1@x.mn');
-    for (let i = 0; i < 10; i++) assert.equal(await login('буруу'), null);
-    assert.equal(await login('password-1'), null);
-    await db.query(`update login_attempts set since = now() - interval '16 minutes'`);
-    assert.equal(await login('password-1'), 's1@x.mn');
-    await assert.rejects(as(A, 'select * from login_attempts'), /permission denied/);
+    await assert.rejects(as(null, `select login_email('Дорж Сараа','password-1')`, [], 'anon'), /does not exist/);
   },
   'профайл зураг: өөрийнхөө болон админд харагдана': async () => {
     const ok = 'data:image/jpeg;base64,AAAA';
@@ -267,16 +255,15 @@ const tests = {
   'нууц үгийг зөвхөн менежер шинэчилнэ, хуучин нэвтрэлт хүчингүй болно': async () => {
     const id = '00000000-0000-0000-0000-000000000009';
     const reset = (uid, target, pw) => as(uid, 'select reset_password($1,$2)', [target, pw]);
-    const login = async (pw) => (await as(null, 'select login_email($1,$2) e', ['Дорж Сараа', pw], 'anon'))[0].e;
+    const matches = async (pw) => (await db.query('select encrypted_password = extensions.crypt($2, encrypted_password) ok from auth.users where id=$1', [id, pw])).rows[0].ok;
     await db.query('insert into auth.sessions values (1,$1),(2,$2)', [id, B]);
     await assert.rejects(reset(B, id, 'shine-nuuts'), /менежер/);
     await assert.rejects(reset(null, id, 'shine-nuuts'), /менежер/);
     await assert.rejects(reset(ADMIN, id, '1234567'), /8-аас/);
     await assert.rejects(reset(ADMIN, ADMIN, 'shine-nuuts'), /Өөрийн/);
-    for (let i = 0; i < 11; i++) await login('buruu-nuuts');
     await reset(ADMIN, id, 'shine-nuuts');
-    assert.equal(await login('shine-nuuts'), 'saraa@x.mn');
-    assert.equal(await login('buruu-nuuts'), null);
+    assert.equal(await matches('shine-nuuts'), true);
+    assert.equal(await matches('buruu-nuuts'), false);
     assert.deepEqual((await db.query('select id from auth.sessions')).rows, [{ id: 2 }]);
   },
 };

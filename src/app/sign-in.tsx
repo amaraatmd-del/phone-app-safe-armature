@@ -6,20 +6,22 @@ import { AuthLayout, authStyles } from '@/components/AuthLayout';
 import { Button, ErrorText, Field, PasswordField } from '@/components/ui';
 import { backend, isDemo } from '@/lib/backend';
 import { DEMO_PASSWORD, demoSignIn } from '@/lib/demoBackend';
-import { cleanName, errorText } from '@/lib/format';
+import { errorText, parseEmail } from '@/lib/format';
 
 export default function SignIn() {
-  const [name, setName] = useState('');
+  const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
   async function submit() {
     if (busy) return;
-    if (!cleanName(name) || !password) return setError('Овог нэр, нууц үгээ оруулна уу.');
+    const address = parseEmail(email);
+    if (!address) return setError('Имэйл хаягаа зөв оруулна уу.');
+    if (!password) return setError('Нууц үгээ оруулна уу.');
     setBusy(true);
     setError('');
-    try { await backend.signIn(cleanName(name), password); } catch (e) { setError(errorText(e)); }
+    try { await backend.signIn(address, password); } catch (e) { setError(errorText(e)); }
     setBusy(false);
   }
 
@@ -27,8 +29,8 @@ export default function SignIn() {
     <AuthLayout pill="Тавтай морил" title="Бүх салбарын арматур нэг дор"
       subtitle="Үлдэгдлээ харж, борлуулалтаа бүртгэж, нэмэлт арматураа захиална.">
       <View style={authStyles.panel}>
-        <Field label="Овог нэр" value={name} onChangeText={setName} placeholder="Жишээ: Бат Болд" maxLength={100}
-          autoCapitalize="words" autoCorrect={false} autoComplete="username" textContentType="username" />
+        <Field label="Имэйл хаяг" value={email} onChangeText={setEmail} placeholder="ner@example.com" maxLength={200}
+          keyboardType="email-address" autoCapitalize="none" autoCorrect={false} autoComplete="email" textContentType="username" />
         <PasswordField label="Нууц үг" value={password} onChangeText={setPassword}
           autoComplete="current-password" textContentType="password" returnKeyType="go" onSubmitEditing={() => void submit()} />
         <ErrorText>{error}</ErrorText>
@@ -37,7 +39,7 @@ export default function SignIn() {
       </View>
       {isDemo && (
         <View style={{ gap: 10 }}>
-          <Text style={authStyles.hint}>Туршилтын горим. Өгөгдөл жинхэнэ биш. Нэр: Туршилтын Менежер, нууц үг: {DEMO_PASSWORD}</Text>
+          <Text style={authStyles.hint}>Туршилтын горим. Өгөгдөл жинхэнэ биш. Имэйл: admin@example.com, нууц үг: {DEMO_PASSWORD}</Text>
           <Button kind="outline" title="Борлуулагчаар үзэх" onPress={() => demoSignIn('seller')} />
           <Button kind="outline" title="Менежерээр үзэх" onPress={() => demoSignIn('admin')} />
         </View>

@@ -60,7 +60,7 @@ function StaffCard({ person, branches, onDone }: { person: Profile; branches: Br
     setEditing(true);
   };
   async function save() {
-    if (!cleanName(name)) return setError('Нэр оруулна уу. Ажилтан энэ нэрээр нэвтэрнэ.');
+    if (!cleanName(name)) return setError('Нэр оруулна уу.');
     if (role === 'seller' && !branchId) return setError('Салбар сонгоно уу.');
     setBusy(true);
     setError('');
@@ -89,7 +89,7 @@ function StaffCard({ person, branches, onDone }: { person: Profile; branches: Br
       </View>
       {editing ? (
         <>
-          <Field label="Овог нэр (нэвтрэх нэр)" value={name} onChangeText={setName} maxLength={100} />
+          <Field label="Овог нэр" value={name} onChangeText={setName} maxLength={100} />
           <Text style={s.label}>Эрх</Text>
           <Segments value={role} onChange={setRole}
             options={(['seller', 'admin', 'new'] as const).map((value) => ({ value, label: roleLabel[value] }))} />

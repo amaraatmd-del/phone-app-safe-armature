@@ -68,7 +68,7 @@ function Login({ person, isMe }: { person: Profile; isMe: boolean }) {
   return (
     <View style={s.card}>
       <Text style={s.title}>Нэвтрэх эрх</Text>
-      <Info label="Нэвтрэх нэр" value={person.fullName} />
+      <Info label="Нэвтрэх имэйл хаяг" value={person.email} />
       <Info label={given ? 'Шинэ нууц үг (одоо л харагдана, ажилтанд хэлээрэй)' : 'Нууц үг'} value={given || 'Нууцлагдсан, харах боломжгүй'} />
       {!isMe && (open ? (
         <>

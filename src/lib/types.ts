@@ -38,8 +38,7 @@ export type NewRecord = {
 
 export interface Backend {
   onUserChange(cb: (userId: string | null) => void): () => void;
-  /** `name`: бүртгүүлсэн овог, нэр. */
-  signIn(name: string, password: string): Promise<void>;
+  signIn(email: string, password: string): Promise<void>;
   signUp(account: NewAccount): Promise<void>;
   signOut(): Promise<void>;
   getProfile(userId: string): Promise<Profile>;

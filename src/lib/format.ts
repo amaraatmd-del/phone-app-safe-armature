@@ -38,6 +38,11 @@ export function parseQuantity(text: string, unit: Unit, length: number): number 
 }
 
 export const cleanName = (text: string) => text.trim().replace(/\s+/g, ' ');
+/** Жижиг үсэгтэй, зайгүй имэйл. Буруу бол null. */
+export function parseEmail(text: string): string | null {
+  const email = text.trim().toLowerCase();
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ? email : null;
+}
 /** Монгол 8 оронтой дугаар. Буруу бол null. */
 export function parsePhone(text: string): string | null {
   const digits = text.replace(/\D/g, '').replace(/^976(?=\d{8}$)/, '');

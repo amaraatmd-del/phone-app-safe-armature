@@ -6,7 +6,7 @@ import { AuthLayout, authStyles } from '@/components/AuthLayout';
 import { Photo, PhotoButton } from '@/components/Avatar';
 import { Button, ErrorText, Field, PasswordField } from '@/components/ui';
 import { backend } from '@/lib/backend';
-import { cleanName, errorText, parsePhone } from '@/lib/format';
+import { cleanName, errorText, parseEmail, parsePhone } from '@/lib/format';
 
 const EMPTY = { lastName: '', firstName: '', email: '', phone: '', password: '', confirm: '' };
 
@@ -19,10 +19,10 @@ export default function SignUp() {
 
   async function submit() {
     if (busy) return;
-    const email = form.email.trim().toLowerCase();
+    const email = parseEmail(form.email);
     const phone = parsePhone(form.phone);
     if (!cleanName(form.lastName) || !cleanName(form.firstName)) return setError('Овог, нэрээ оруулна уу.');
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return setError('Имэйл хаягаа зөв оруулна уу.');
+    if (!email) return setError('Имэйл хаягаа зөв оруулна уу.');
     if (!phone) return setError('8 оронтой утасны дугаараа оруулна уу.');
     if (form.password.length < 8) return setError('Нууц үг 8-аас доошгүй тэмдэгттэй байна.');
     if (form.password !== form.confirm) return setError('Хоёр нууц үг таарахгүй байна.');
@@ -36,7 +36,7 @@ export default function SignUp() {
 
   return (
     <AuthLayout pill="Шинэ бүртгэл" title="Бүртгэлээ үүсгэнэ үү"
-      subtitle="Дараа нь овог нэр, нууц үгээрээ нэвтэрнэ. Менежер эрх өгсний дараа апп нээгдэнэ.">
+      subtitle="Дараа нь имэйл хаяг, нууц үгээрээ нэвтэрнэ. Менежер эрх өгсний дараа апп нээгдэнэ.">
       <View style={authStyles.panel}>
         <View style={s.photo}>
           <Photo image={photo} size={72} />
@@ -44,7 +44,7 @@ export default function SignUp() {
         </View>
         <Field label="Овог" maxLength={49} autoCapitalize="words" autoCorrect={false} autoComplete="family-name" {...field('lastName')} />
         <Field label="Нэр" maxLength={49} autoCapitalize="words" autoCorrect={false} autoComplete="given-name" {...field('firstName')} />
-        <Field label="Имэйл хаяг" maxLength={200} placeholder="ner@example.com" keyboardType="email-address" autoCapitalize="none"
+        <Field label="Имэйл хаяг (үүгээр нэвтэрнэ)" maxLength={200} placeholder="ner@example.com" keyboardType="email-address" autoCapitalize="none"
           autoCorrect={false} autoComplete="email" {...field('email')} />
         <Field label="Утасны дугаар" maxLength={16} placeholder="99112233" keyboardType="phone-pad" autoComplete="tel" {...field('phone')} />
         <PasswordField label="Нууц үг (8-аас доошгүй тэмдэгт)" autoComplete="new-password" textContentType="newPassword" {...field('password')} />

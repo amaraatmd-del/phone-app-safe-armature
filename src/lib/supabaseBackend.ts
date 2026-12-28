@@ -51,6 +51,10 @@ function check<T>({ data, error }: { data: T; error: { code?: string; message: s
   throw error.code === 'P0001' ? new AppError(error.message) : new Error(error.message);
 }
 
+const signInErrors: Record<string, string> = {
+  invalid_credentials: 'Имэйл эсвэл нууц үг буруу байна.',
+  over_request_rate_limit: 'Хэт олон удаа оролдлоо. Түр хүлээгээд дахин оролдоно уу.',
+};
 const signUpErrors: Record<string, string> = {
   user_already_exists: 'Энэ имэйл хаяг бүртгэлтэй байна.',
   email_exists: 'Энэ имэйл хаяг бүртгэлтэй байна.',
@@ -77,12 +81,11 @@ export function createSupabaseBackend(url: string, key: string): Backend {
       const { data } = supabase.auth.onAuthStateChange((_event, session) => cb(session?.user.id ?? null));
       return () => data.subscription.unsubscribe();
     },
-    async signIn(name, password) {
-      const { data: email, error: lookup } = await supabase.rpc('login_email', { p_name: name, p_password: password });
-      if (lookup) throw new Error(lookup.message);
-      if (!email) throw new AppError('Нэр эсвэл нууц үг буруу байна. 10 удаа буруу оруулбал 15 минут хүлээнэ.');
-      const { error } = await supabase.auth.signInWithPassword({ email: email as string, password });
-      if (error) throw new Error(error.message);
+    async signIn(email, password) {
+      const { error } = await supabase.auth.signInWithPassword({ email, password });
+      if (!error) return;
+      const message = signInErrors[error.code ?? ''];
+      throw message ? new AppError(message) : new Error(error.message);
     },
     async signUp({ fullName, email, phone, password, photo }) {
       const { data, error } = await supabase.auth.signUp({ email, password, options: { data: { full_name: fullName, phone } } });

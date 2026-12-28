@@ -1,6 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
-import { cleanName, priceOf, round2 } from './format';
+import { priceOf, round2 } from './format';
 import { AppError, type Backend, type Item, type NewRecord, type Order, type Profile, type Report, type Sale, type StaffDetails } from './types';
 
 /**
@@ -21,7 +21,6 @@ let profiles: Account[] = [
   account('seller', 'Туршилтын Борлуулагч', 'seller', 1),
   account('admin', 'Туршилтын Менежер', 'admin', null),
 ];
-const loginName = (name: string) => cleanName(name).toLowerCase();
 const publicProfile = ({ password: _password, photo: _photo, ...p }: Account): Profile => p;
 let branches = Array.from({ length: 8 }, (_, b) => ({
   id: b + 1, name: `Салбар ${b + 1}`, address: `Жишээ хаяг ${b + 1}`, phone: '', hours: '09:00-18:00', photoAt: null as string | null,
@@ -80,9 +79,9 @@ const memory: Backend = {
     void restore().then(() => listener === cb && cb(current));
     return () => { listener = null; };
   },
-  async signIn(name, password) {
-    const found = profiles.find((p) => loginName(p.fullName) === loginName(name) && p.password === password);
-    if (!found) throw new AppError('Нэр эсвэл нууц үг буруу байна.');
+  async signIn(email, password) {
+    const found = profiles.find((p) => p.email === email && p.password === password);
+    if (!found) throw new AppError('Имэйл эсвэл нууц үг буруу байна.');
     demoSignIn(found.id);
   },
   async signUp({ fullName, email, phone, password, photo }) {
