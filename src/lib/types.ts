@@ -19,12 +19,12 @@ type RecordBase = {
   id: number; branchName: string; userId: string | null; userName: string; note: string; createdAt: string; items: Item[];
 };
 export type Sale = RecordBase & { status: SaleStatus; vat: boolean; /** НӨАТ-гүй дүн, ₮ */ amount: number; vatAmount: number };
-export type Period = 'day' | 'week' | 'month' | 'year';
-/** `bucket`: өдөр, жилийн тайланд сарын эхний өдөр (YYYY-MM-DD). `seller`: борлуулагчийн түлхүүр. */
+export type Period = 'day' | 'week' | 'month' | 'year' | 'all';
+/** `bucket`: өдөр, жилийн болон бүх хугацааны тайланд сарын эхний өдөр (YYYY-MM-DD). `seller`: борлуулагчийн түлхүүр. */
 export type ReportRow = {
   bucket: string; seller: string; sellerName: string; branchId: number; branchName: string; count: number; amount: number; vatAmount: number;
 };
-export type ReportItem = { bucket: string; seller: string; productId: number; diameter: number; length: number; quantity: number };
+export type ReportItem = { bucket: string; seller: string; branchId: number; productId: number; diameter: number; length: number; quantity: number };
 export type Report = { rows: ReportRow[]; items: ReportItem[] };
 export type Order = RecordBase & { status: OrderStatus; adminNote: string };
 

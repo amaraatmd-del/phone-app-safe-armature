@@ -112,19 +112,19 @@ const memory: Backend = {
   async listSales() { return copy(sales.filter(mine)); },
   async salesReport(period) {
     const now = new Date();
-    const from = new Date(now.getFullYear(), period === 'year' ? 0 : now.getMonth(),
+    const from = period === 'all' ? new Date(0) : new Date(now.getFullYear(), period === 'year' ? 0 : now.getMonth(),
       period === 'day' ? now.getDate() : period === 'week' ? now.getDate() - 6 : 1);
     const report: Report = { rows: [], items: [] };
     for (const s of sales) {
       const at = new Date(s.createdAt);
       if (s.status !== 'done' || at < from || !(me().role === 'admin' || s.userId === current)) continue;
       const pad = (n: number) => String(n).padStart(2, '0');
-      const bucket = `${at.getFullYear()}-${pad(at.getMonth() + 1)}-${period === 'year' ? '01' : pad(at.getDate())}`;
+      const bucket = `${at.getFullYear()}-${pad(at.getMonth() + 1)}-${period === 'year' || period === 'all' ? '01' : pad(at.getDate())}`;
       const seller = profiles.some((p) => p.id === s.userId) ? s.userId! : `x:${s.userName}`;
       report.rows.push({
         bucket, seller, sellerName: s.userName, branchId: s.branchId, branchName: s.branchName, count: 1, amount: s.amount, vatAmount: s.vatAmount,
       });
-      for (const { productId, diameter, length, quantity } of s.items) report.items.push({ bucket, seller, productId, diameter, length, quantity });
+      for (const { productId, diameter, length, quantity } of s.items) report.items.push({ bucket, seller, branchId: s.branchId, productId, diameter, length, quantity });
     }
     return report;
   },

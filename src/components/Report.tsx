@@ -62,7 +62,7 @@ export function ReportDays({ report, period }: { report: Report; period: Period 
   if (!days.length) return <Text style={[s.meta, { textAlign: 'center', padding: 16 }]}>Энэ хугацаанд борлуулалт алга.</Text>;
   return (
     <View style={s.card}>
-      <Text style={s.strong}>{period === 'year' ? 'Сар сараар' : 'Өдөр өдрөөр'}</Text>
+      <Text style={s.strong}>{period === 'year' || period === 'all' ? 'Сар сараар' : 'Өдөр өдрөөр'}</Text>
       {days.map(({ key, report: day }) => {
         const t = totalsOf(day);
         return (

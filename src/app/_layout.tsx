@@ -42,6 +42,7 @@ function Navigator() {
       <Stack.Protected guard={profile?.role === 'admin'}>
         <Stack.Screen name="ranking" />
         <Stack.Screen name="person/[id]" />
+        <Stack.Screen name="branch-report/[id]" />
       </Stack.Protected>
       <Stack.Protected guard={!profile}>
         <Stack.Screen name="sign-in" />

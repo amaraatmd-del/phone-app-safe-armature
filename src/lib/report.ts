@@ -5,13 +5,14 @@ export const periods: { value: Period; label: string }[] = [
   { value: 'day', label: 'Өдөр' }, { value: 'week', label: '7 хоног' }, { value: 'month', label: 'Сар' }, { value: 'year', label: 'Жил' },
 ];
 export const periodTitle: Record<Period, string> = {
-  day: 'Өнөөдөр', week: 'Сүүлийн 7 хоног', month: 'Энэ сар', year: 'Энэ жил',
+  day: 'Өнөөдөр', week: 'Сүүлийн 7 хоног', month: 'Энэ сар', year: 'Энэ жил', all: 'Бүх хугацаа',
 };
 
 const weekdays = ['Ням', 'Даваа', 'Мягмар', 'Лхагва', 'Пүрэв', 'Баасан', 'Бямба'];
 /** '2026-12-25' → "12.25, Баасан"; жилийн тайланд "12-р сар". */
 export function bucketLabel(bucket: string, period: Period) {
   const [year, month, day] = bucket.split('-').map(Number);
+  if (period === 'all') return `${year} оны ${month}-р сар`;
   if (period === 'year') return `${month}-р сар`;
   return `${String(month).padStart(2, '0')}.${String(day).padStart(2, '0')}, ${weekdays[new Date(year, month - 1, day).getDay()]}`;
 }
@@ -33,6 +34,10 @@ export function totalsOf({ rows, items }: Report) {
     meters: round2(items.reduce((n, i) => n + i.quantity, 0)), items: sumItems(items),
   };
 }
+
+export const forBranch = ({ rows, items }: Report, branchId: number): Report => ({
+  rows: rows.filter((r) => r.branchId === branchId), items: items.filter((i) => i.branchId === branchId),
+});
 
 /** Мөр, арматурыг нэг түлхүүрээр (өдөр эсвэл борлуулагч) хэсэглэнэ. */
 export function splitBy(report: Report, key: 'bucket' | 'seller') {

@@ -228,6 +228,16 @@ const tests = {
     await move(7); assert.equal(await amounts('week'), 127150);
     await move(400); assert.equal(await amounts('year'), 127150);
     assert.match((await report(B, 'year')).rows[0].bucket, /^\d{4}-\d{2}-01$/);
+    // Бүх хугацаа: хуучин борлуулалт орно, салбараар ялгагдана, борлуулагч мөн л өөрийнхөө дүнг харна.
+    assert.equal(await amounts('all'), 127750);
+    assert.match((await report(B, 'all')).rows[0].bucket, /^\d{4}-\d{2}-01$/);
+    const ever = await report(ADMIN, 'all');
+    for (const b of new Set(ever.rows.map((r) => r.branchId))) {
+      const want = (await db.query(`select (select sum(amount) from sales where branch_id=$1 and status='done')::float a,
+        (select sum(i.quantity) from sale_items i join sales s on s.id=i.sale_id where s.branch_id=$1 and s.status='done')::float q`, [b])).rows[0];
+      const of = (list, key) => list.filter((x) => x.branchId === b).reduce((n, x) => n + x[key], 0);
+      assert.deepEqual([of(ever.rows, 'amount'), of(ever.items, 'quantity')], [want.a, want.q]);
+    }
     await as(ADMIN, 'select void_sale($1)', [two.id]);
     assert.equal(await amounts('month'), 0);
     await as(ADMIN, 'select void_sale($1)', [three]);
