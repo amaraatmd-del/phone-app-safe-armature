@@ -32,11 +32,12 @@
       [
         "expo-image-picker",
         {
-          "photosPermission": "Профайл зураг сонгоход ашиглана.",
+          "photosPermission": "Профайл, салбарын зураг оруулах, чатад зураг, бичлэг илгээхэд ашиглана.",
           "cameraPermission": false,
           "microphonePermission": false
         }
-      ]
+      ],
+      "expo-video"
     ],
     "scheme": "safearmature"
   }

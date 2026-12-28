@@ -110,7 +110,7 @@ function StaffCard({ person, branches, onDone }: { person: Profile; branches: Br
             <>
             <Button kind={person.role === 'new' ? 'primary' : 'outline'} title={person.role === 'new' ? 'Эрх өгөх' : 'Өөрчлөх'} onPress={start} />
             <ConfirmAction danger title="Бүртгэл хасах" confirm="Тийм, хасах"
-              hint="Энэ хүн дахин нэвтэрч чадахгүй. Бүртгэсэн борлуулалт, захиалга нь түүхэнд үлдэнэ. Сэргээх боломжгүй."
+              hint="Энэ хүн дахин нэвтэрч чадахгүй. Чат нь зураг, бичлэгтэйгээ устана. Бүртгэсэн борлуулалт, захиалга нь түүхэнд үлдэнэ. Сэргээх боломжгүй."
               onConfirm={async () => { await backend.deleteStaff(person.id); await onDone(); }} />
             </>
           )}

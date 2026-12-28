@@ -1,5 +1,5 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { AccessibilityInfo, Animated, Easing, Image, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -38,13 +38,14 @@ export function Backdrop({ still = false }: { still?: boolean }) {
   );
 }
 
-export function BrandHeader({ title, onBack }: { title?: string; onBack?: () => void }) {
+export function BrandHeader({ title, onBack, action }: { title?: string; onBack?: () => void; /** Лого мөрийн баруун талд */ action?: ReactNode }) {
   const { top } = useSafeAreaInsets();
   return (
     <View style={[s.header, { paddingTop: top }]}>
-      <View style={s.brandRow}>
+      <View style={[s.brandRow, !!action && { gap: 8 }]}>
         <Image source={mark} style={s.mark} resizeMode="contain" accessibilityIgnoresInvertColors alt="" />
-        <Text style={s.brand} numberOfLines={1}>{COMPANY}</Text>
+        <Text style={[s.brand, !!action && { fontSize: 17 }]} numberOfLines={1}>{COMPANY}</Text>
+        {action && <View style={{ marginLeft: 'auto' }}>{action}</View>}
       </View>
       {title !== undefined && (
         <View style={s.titleRow}>

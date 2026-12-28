@@ -13,6 +13,11 @@ await db.exec(`
   create table auth.sessions (id int, user_id uuid);
   create function auth.uid() returns uuid language sql stable as
     $$ select nullif(current_setting('request.uid', true), '')::uuid $$;
+  create schema storage;
+  create table storage.buckets (id text primary key, name text, public boolean, file_size_limit bigint, allowed_mime_types text[]);
+  create table storage.objects (bucket_id text, name text);
+  alter table storage.objects enable row level security;
+  grant usage on schema storage to anon, authenticated; grant all on storage.objects to anon, authenticated;
   grant usage on schema auth, public to anon, authenticated;
   alter default privileges in schema public grant all on tables to anon, authenticated;
   alter default privileges in schema public grant execute on functions to anon, authenticated;
@@ -288,6 +293,48 @@ const tests = {
     assert.equal(await matches('shine-nuuts'), true);
     assert.equal(await matches('buruu-nuuts'), false);
     assert.deepEqual((await db.query('select id from auth.sessions')).rows, [{ id: 2 }]);
+  },
+  'чат: борлуулагч зөвхөн өөрийн яриаг, менежер бүгдийг; файл, уншаагүй тоо': async () => {
+    const other = '00000000-0000-0000-0000-000000000009';
+    const send = (uid, seller, body, path = null, type = null, key = crypto.randomUUID()) =>
+      as(uid, 'select send_message($1,$2,$3,$4,$5)', [key, seller, body, path, type]);
+    const seen = async (uid) => (await as(uid, 'select seller_id, sender_id, body, id from chat_messages order by id'));
+    const unread = async (uid, seller) => Number((await as(uid, 'select * from chat_threads()')).find((t) => t.seller_id === seller).unread);
+    const key = crypto.randomUUID();
+    await send(B, B, ' Сайн уу ', null, null, key); await send(B, B, 'Сайн уу', null, null, key);
+    await send(ADMIN, B, 'Сайн'); await send(other, other, 'Нууц');
+    assert.deepEqual((await seen(B)).map((m) => m.body), ['Сайн уу', 'Сайн']);
+    assert.deepEqual((await seen(other)).map((m) => m.body), ['Нууц']);
+    assert.equal((await seen(ADMIN)).length, 3);
+    assert.equal((await seen(NEW)).length, 0);
+    assert.equal((await as(B, 'select * from chat_threads()')).length, 1);
+    assert.equal((await as(NEW, 'select * from chat_threads()')).length, 0);
+    assert.deepEqual([await unread(B, B), await unread(ADMIN, B), await unread(ADMIN, other)], [1, 1, 1]);
+    await as(ADMIN, 'select mark_read($1,$2)', [B, (await seen(B)).at(-1).id]);
+    assert.deepEqual([await unread(B, B), await unread(ADMIN, B), await unread(ADMIN, other)], [1, 0, 1]);
+    await assert.rejects(send(B, other, 'x'), /эрхгүй/);
+    await assert.rejects(send(NEW, NEW, 'x'), /эрхгүй/);
+    await assert.rejects(as(B, 'select mark_read($1,1)', [other]), /эрхгүй/);
+    await assert.rejects(send(B, B, '  '), /хоосон/);
+    // Файл: зөвхөн өөрийн хавтсанд, байхгүй болон бусдын файлыг хавсаргахгүй.
+    const upload = (uid, name, bucket = 'chat') => as(uid, 'insert into storage.objects values ($1,$2)', [bucket, name]);
+    await upload(B, `${B}/a.jpg`); await upload(ADMIN, `${B}/b.mp4`); await upload(other, `${other}/c.jpg`);
+    await assert.rejects(upload(B, `${other}/x.jpg`), /row-level security/);
+    await assert.rejects(upload(B, `${B}/x.jpg`, 'busad'), /row-level security/);
+    await assert.rejects(upload(NEW, `${NEW}/x.jpg`), /row-level security/);
+    assert.deepEqual((await as(B, 'select name from storage.objects order by name')).map((o) => o.name), [`${B}/a.jpg`, `${B}/b.mp4`]);
+    assert.equal((await as(ADMIN, 'select name from storage.objects')).length, 3);
+    assert.equal((await as(null, 'select name from storage.objects', [], 'anon')).length, 0);
+    await send(B, B, '', `${B}/a.jpg`, 'image');
+    await assert.rejects(send(B, B, '', `${B}/baihgui.jpg`, 'image'), /Файл/);
+    await assert.rejects(send(B, B, '', `${other}/c.jpg`, 'image'), /Файл/);
+    await as(B, 'delete from storage.objects'); assert.equal((await as(ADMIN, 'select name from storage.objects')).length, 3);
+    await assert.rejects(as(B, `insert into chat_messages (request_key,seller_id,sender_name,body) values (gen_random_uuid(),$1,'x','x')`, [B]), /permission denied/);
+    await assert.rejects(as(B, 'select * from chat_reads'), /permission denied/);
+    await assert.rejects(as(null, 'select * from chat_threads()', [], 'anon'), /permission denied/);
+    // Бүртгэл хасахад яриа нь устана, менежер хасагдвал мессеж нь үлдэнэ.
+    await as(ADMIN, 'select delete_staff($1)', [other]);
+    assert.equal((await seen(ADMIN)).length, 3);
   },
 };
 let failed = 0;

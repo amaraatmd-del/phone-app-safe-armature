@@ -36,6 +36,17 @@ export type NewRecord = {
   note: string;
 };
 
+export type MediaType = 'image' | 'video';
+/** Утаснаас сонгосон, хараахан илгээгээгүй файл. */
+export type LocalMedia = { type: MediaType; uri: string; mime: string; ext: string };
+/** Нэг борлуулагч менежертэй ярих яриа. */
+export type Chat = {
+  sellerId: string; sellerName: string; branchName: string; lastBody: string; lastType: MediaType | null; lastAt: string | null; unread: number;
+};
+export type Message = {
+  id: number; senderId: string | null; senderName: string; body: string; mediaPath: string | null; mediaType: MediaType | null; createdAt: string;
+};
+
 export interface Backend {
   onUserChange(cb: (userId: string | null) => void): () => void;
   signIn(email: string, password: string): Promise<void>;
@@ -69,6 +80,15 @@ export interface Backend {
   setDetails(userId: string, details: StaffDetails): Promise<void>;
   /** Менежер ажилтанд шинэ нууц үг өгнө. Хуучныг нь хэн ч харж чадахгүй. */
   resetPassword(userId: string, password: string): Promise<void>;
+  /** Менежерт бүх борлуулагч, борлуулагчид зөвхөн өөрийнх нь яриа. */
+  listChats(): Promise<Chat[]>;
+  /** Сүүлийн `limit` мессеж, хуучнаас шинэ рүү. */
+  listMessages(sellerId: string, limit: number): Promise<Message[]>;
+  /** `requestKey`: дахин илгээхэд давхардахгүй. */
+  sendMessage(message: { requestKey: string; sellerId: string; body: string; media: LocalMedia | null }): Promise<void>;
+  markRead(sellerId: string, lastId: number): Promise<void>;
+  /** Хаалттай файлын түр холбоос. */
+  mediaUrl(path: string): Promise<string>;
   /** Бүртгэлийг бүрмөсөн устгана; борлуулалтын түүх үлдэнэ. */
   deleteStaff(id: string): Promise<void>;
 }

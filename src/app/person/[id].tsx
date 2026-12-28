@@ -37,6 +37,7 @@ export default function Person() {
                 <Text style={s.meta}>Бүртгүүлсэн: {formatDate(data.person.createdAt)}</Text>
               </View>
             </View>
+            {data.person.role === 'seller' && <Button title="Чат бичих" onPress={() => router.push(`/chat/${id}`)} />}
             <Login person={data.person} isMe={isMe} />
             <StaffDetailsCard person={data.person} />
           </>

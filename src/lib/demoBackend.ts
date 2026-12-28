@@ -1,7 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
 import { priceOf, round2 } from './format';
-import { AppError, type Backend, type Item, type NewRecord, type Order, type Period, type Profile, type Report, type Sale, type StaffDetails } from './types';
+import { AppError, type Backend, type Item, type Message, type NewRecord, type Order, type Period, type Profile, type Report, type Sale, type StaffDetails } from './types';
 
 /**
  * Supabase холбоогүй үед ашиглах туршилтын өгөгдөл. Зөвхөн энэ төхөөрөмж дээр хадгалагдана.
@@ -32,6 +32,11 @@ let details: Record<string, StaffDetails> = {};
 let branchPhotos: Record<number, string> = {};
 let sales: (Sale & { branchId: number; key: string })[] = [];
 let orders: (Order & { branchId: number; key: string })[] = [];
+let messages: (Message & { sellerId: string; key: string })[] = [];
+/** `${хэрэглэгч} ${борлуулагч}` → уншсан сүүлийн мессеж */
+let reads: Record<string, number> = {};
+/** Туршилтад файл хадгалагдахгүй, апп хаагдахад алга болно. */
+const media = new Map<string, string>();
 let current: string | null = null;
 let listener: ((id: string | null) => void) | null = null;
 
@@ -41,12 +46,12 @@ export function demoSignIn(id: string | null) {
   listener?.(id);
 }
 
-const save = () => AsyncStorage.setItem(STORAGE_KEY, JSON.stringify({ profiles, branches, branchPhotos, sales, orders, details, current }));
+const save = () => AsyncStorage.setItem(STORAGE_KEY, JSON.stringify({ profiles, branches, branchPhotos, sales, orders, details, messages, reads, current }));
 
 async function restore() {
   try {
     const saved = await AsyncStorage.getItem(STORAGE_KEY);
-    if (saved) ({ profiles, branches, branchPhotos, sales, orders, details = {}, current } = JSON.parse(saved));
+    if (saved) ({ profiles, branches, branchPhotos, sales, orders, details = {}, messages = [], reads = {}, current } = JSON.parse(saved));
   } catch (e) {
     console.warn('Туршилтын өгөгдөл уншигдсангүй', e);
   }
@@ -54,14 +59,15 @@ async function restore() {
 
 /** Туршилтын өгөгдлийг анхны байдалд оруулна. */
 export async function demoReset() {
-  ({ profiles, branches, branchPhotos, sales, orders, details } = JSON.parse(initial));
+  ({ profiles, branches, branchPhotos, sales, orders, details, messages, reads } = JSON.parse(initial));
   demoSignIn(null);
 }
-const initial = JSON.stringify({ profiles, branches, branchPhotos, sales, orders, details });
+const initial = JSON.stringify({ profiles, branches, branchPhotos, sales, orders, details, messages, reads });
 const copy = <T,>(v: T): T => JSON.parse(JSON.stringify(v));
 const me = () => profiles.find((p) => p.id === current)!;
 const withSellers = (b: (typeof branches)[number]) =>
   copy({ ...b, sellers: profiles.filter((p) => p.role === 'seller' && p.branchId === b.id).map((p) => p.fullName) });
+const canChat = (sellerId: string) => me().role === 'admin' || (me().role === 'seller' && sellerId === current);
 const mine = (r: { branchId: number }) => me().role === 'admin' || me().branchId === r.branchId;
 const rowOf = (branchId: number, productId: number) =>
   branches[branchId - 1].stock.find((s) => s.productId === productId)!;
@@ -165,10 +171,38 @@ const memory: Backend = {
   },
   async listStaff() { return profiles.map(publicProfile); },
   async setStaff(s) { Object.assign(profiles.find((p) => p.id === s.id)!, s); },
+  async listChats() {
+    return profiles.filter((p) => p.role === 'seller' && canChat(p.id)).map((p) => {
+      const thread = messages.filter((m) => m.sellerId === p.id);
+      const last = thread.at(-1);
+      return {
+        sellerId: p.id, sellerName: p.fullName, branchName: branches.find((b) => b.id === p.branchId)?.name ?? '',
+        lastBody: last?.body ?? '', lastType: last?.mediaType ?? null, lastAt: last?.createdAt ?? null,
+        unread: thread.filter((m) => m.id > (reads[`${current} ${p.id}`] ?? 0) && (p.id === current ? m.senderId !== p.id : m.senderId === p.id)).length,
+      };
+    }).sort((a, b) => (b.lastAt ?? '').localeCompare(a.lastAt ?? ''));
+  },
+  async listMessages(sellerId, limit) { return canChat(sellerId) ? copy(messages.filter((m) => m.sellerId === sellerId).slice(-limit)) : []; },
+  async sendMessage({ requestKey, sellerId, body, media: file }) {
+    if (!canChat(sellerId)) throw new AppError('Энэ чатад бичих эрхгүй байна');
+    if (messages.some((m) => m.key === requestKey)) return;
+    const path = file && `${sellerId}/${requestKey}.${file.ext}`;
+    if (file && path) media.set(path, file.uri);
+    messages = [...messages, {
+      id: (messages.at(-1)?.id ?? 0) + 1, key: requestKey, sellerId, senderId: current, senderName: me().fullName, body,
+      mediaPath: path, mediaType: file?.type ?? null, createdAt: new Date().toISOString(),
+    }];
+  },
+  async markRead(sellerId, lastId) { reads[`${current} ${sellerId}`] = lastId; },
+  async mediaUrl(path) {
+    const uri = media.get(path);
+    if (!uri) throw new AppError('Туршилтын файл хадгалагдаагүй');
+    return uri;
+  },
   async getDetails(id) { return details[id] ? copy(details[id]) : null; },
   async setDetails(id, d) { details[id] = d; },
   async resetPassword(id, password) { profiles.find((p) => p.id === id)!.password = password; },
-  async deleteStaff(id) { profiles = profiles.filter((p) => p.id !== id); delete details[id]; },
+  async deleteStaff(id) { profiles = profiles.filter((p) => p.id !== id); delete details[id]; messages = messages.filter((m) => m.sellerId !== id); },
 };
 
 /** Өөрчлөлт бүрийн дараа хадгална. */
@@ -190,6 +224,8 @@ export const demoBackend: Backend = {
   cancelOrder: saved(memory.cancelOrder),
   setStaff: saved(memory.setStaff),
   setPhoto: saved(memory.setPhoto),
+  sendMessage: saved(memory.sendMessage),
+  markRead: saved(memory.markRead),
   setDetails: saved(memory.setDetails),
   resetPassword: saved(memory.resetPassword),
   deleteStaff: saved(memory.deleteStaff),

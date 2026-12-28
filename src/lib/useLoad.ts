@@ -4,7 +4,7 @@ import { useCallback, useRef, useState } from 'react';
 import { errorText } from './format';
 
 /** Дэлгэц нээгдэх бүрт өгөгдлийг шинэчилнэ. `load` нь useCallback-аар тогтвортой байх ёстой. */
-export function useLoad<T>(load: () => Promise<T>) {
+export function useLoad<T>(load: () => Promise<T>, every = 20_000) {
   const [data, setData] = useState<T>();
   const [error, setError] = useState('');
   const [refreshing, setRefreshing] = useState(false);
@@ -23,9 +23,9 @@ export function useLoad<T>(load: () => Promise<T>) {
   useFocusEffect(useCallback(() => {
     void reload();
     // Бусад борлуулагчийн өөрчлөлт харагдахын тулд дэлгэц нээлттэй үед тогтмол шинэчилнэ.
-    const timer = setInterval(() => void reload(), 20_000);
+    const timer = setInterval(() => void reload(), every);
     return () => { clearInterval(timer); latest.current++; };
-  }, [reload]));
+  }, [reload, every]));
 
   const refresh = async () => { setRefreshing(true); await reload(); setRefreshing(false); };
   return { data, error, refreshing, refresh, reload };

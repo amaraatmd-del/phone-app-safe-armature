@@ -2,8 +2,9 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { createClient } from '@supabase/supabase-js';
 import { AppState, Platform } from 'react-native';
 
+import { readFile } from './readFile';
 import {
-  AppError, type Backend, type Branch, type BranchInfo, type Item, type NewRecord, type Order, type OrderStatus, type Profile, type Report, type Role,
+  AppError, type Backend, type Branch, type BranchInfo, type Chat, type Item, type MediaType, type Message, type NewRecord, type Order, type OrderStatus, type Profile, type Report, type Role,
   type Sale, type SaleStatus, type StaffDetails,
 } from './types';
 
@@ -14,6 +15,12 @@ type RecordRow = {
 type SaleRow = RecordRow & { status: SaleStatus; vat: boolean; amount: number; vat_amount: number; sale_items: ItemRow[] };
 type OrderRow = RecordRow & { status: OrderStatus; admin_note: string; order_items: ItemRow[] };
 type BranchRow = BranchInfo & { photo_at: string | null; stock: ItemRow[] };
+type ChatRow = {
+  seller_id: string; seller_name: string; branch_name: string; last_body: string; last_type: MediaType | null; last_at: string | null; unread: number;
+};
+type MessageRow = {
+  id: number; sender_id: string | null; sender_name: string; body: string; media_path: string | null; media_type: MediaType | null; created_at: string;
+};
 type SellerRow = { branch_id: number; seller_name: string };
 type ProfileRow = { id: string; full_name: string; phone: string; role: Role; branch_id: number | null; email: string; created_at: string };
 
@@ -74,6 +81,10 @@ export function createSupabaseBackend(url: string, key: string): Backend {
     );
   }
 
+  const chatFiles = supabase.storage.from('chat');
+  const URL_SECONDS = 3600;
+  /** Мессежийн жагсаалт байнга шинэчлэгдэхэд холбоос солигдож зураг дахин татагдахаас сэргийлнэ. */
+  const urls = new Map<string, { url: string; until: number }>();
   const listSellers = async () => check(await supabase.rpc('branch_sellers')) as SellerRow[];
 
   return {
@@ -187,6 +198,45 @@ export function createSupabaseBackend(url: string, key: string): Backend {
         p_user_id: s.id, p_full_name: s.fullName, p_role: s.role, p_branch_id: s.branchId,
       }));
     },
+    async listChats() {
+      return (check(await supabase.rpc('chat_threads')) as ChatRow[]).map((c): Chat => ({
+        sellerId: c.seller_id, sellerName: c.seller_name, branchName: c.branch_name,
+        lastBody: c.last_body, lastType: c.last_type, lastAt: c.last_at, unread: Number(c.unread),
+      }));
+    },
+    async listMessages(sellerId, limit) {
+      const rows = check(await supabase.from('chat_messages').select('id, sender_id, sender_name, body, media_path, media_type, created_at')
+        .eq('seller_id', sellerId).order('id', { ascending: false }).limit(limit)) as MessageRow[];
+      return rows.reverse().map((m): Message => ({
+        id: m.id, senderId: m.sender_id, senderName: m.sender_name, body: m.body, mediaPath: m.media_path, mediaType: m.media_type, createdAt: m.created_at,
+      }));
+    },
+    async sendMessage({ requestKey, sellerId, body, media }) {
+      const path = media && `${sellerId}/${requestKey}.${media.ext}`;
+      if (media && path) {
+        const { error } = await chatFiles.upload(path, await readFile(media.uri), { contentType: media.mime });
+        const code = String((error as { statusCode?: string } | null)?.statusCode ?? '');
+        // 409: өмнөх оролдлогод файл нь хүрсэн, мессеж нь үлдсэн.
+        if (error && code !== '409') {
+          console.warn(error.message);
+          throw code === '413' ? new AppError('Файл 50 MB-аас их байна.') : new Error(error.message);
+        }
+      }
+      check(await supabase.rpc('send_message', {
+        p_request_key: requestKey, p_seller_id: sellerId, p_body: body, p_media_path: path, p_media_type: media?.type ?? null,
+      }));
+    },
+    async markRead(sellerId, lastId) {
+      check(await supabase.rpc('mark_read', { p_seller_id: sellerId, p_last_id: lastId }));
+    },
+    async mediaUrl(path) {
+      const known = urls.get(path);
+      if (known && known.until > Date.now()) return known.url;
+      const { data, error } = await chatFiles.createSignedUrl(path, URL_SECONDS);
+      if (error) throw new Error(error.message);
+      urls.set(path, { url: data.signedUrl, until: Date.now() + (URL_SECONDS - 600) * 1000 });
+      return data.signedUrl;
+    },
     async getDetails(userId) {
       const { data, error } = await supabase.from('staff_details')
         .select('birthDate:birth_date, gender, address, marital, familySize:family_size, emergency').eq('user_id', userId).maybeSingle();
@@ -204,6 +254,10 @@ export function createSupabaseBackend(url: string, key: string): Backend {
     },
     async deleteStaff(id) {
       check(await supabase.rpc('delete_staff', { p_user_id: id }));
+      // Чатын файлуудыг цэвэрлэнэ. Бүртгэл аль хэдийн устсан тул амжилтгүй болбол зогсоохгүй.
+      const { data: files, error } = await chatFiles.list(id, { limit: 1000 });
+      const removed = files?.length ? await chatFiles.remove(files.map((f) => `${id}/${f.name}`)) : { error };
+      if (removed.error) console.warn(removed.error.message);
     },
   };
 }
